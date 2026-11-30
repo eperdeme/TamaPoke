@@ -751,6 +751,14 @@ int main(){
     onTap(brBarX0 + brBarW, ry + rh / 2);
     ck(gBrightLevel == uiBrightMax(), "tapping right end of Brightness bar sets max");
 
+    // Step counter toggle lives on Settings Page 0 (row 4)
+    stepCounterSet(true);
+    int uiSettingsRowCenterY(int i);
+    onTap(233, uiSettingsRowCenterY(4));
+    ck(!gStepCounterEnabled, "Settings page 0 row 4 toggles step counter off");
+    onTap(233, uiSettingsRowCenterY(4));
+    ck(gStepCounterEnabled, "and tapping again toggles step counter back on");
+
     // Set Time OK closes Settings
     setNavRect(1, &nx, &ny, &nw, &nh);
     onTap(nx + nw / 2, ny + nh / 2);
@@ -768,11 +776,12 @@ int main(){
 
   // --- the GAME settings page: four buttons a row, stopping at the ends ---
   {
-    extern bool clockOpen; extern uint8_t clockPage;
+    extern bool clockOpen, resetConfirm; extern uint8_t clockPage;
     void onTap(int16_t x, int16_t y);
     uint8_t uiCurrentScreen();
     extern const char *const SCREEN_NAME[];
-    int uiGameRowY(int r); int uiGameBtnX(int step); int uiGameEggY(); int uiGameStepY();
+    int uiGameRowY(int r); int uiGameBtnX(int step); int uiGameEggY(); int uiGameResetY();
+    void uiConfirmRects(int *b1Top, int *b1Bot, int *b2Top, int *b2Bot);
     while (pet.hasLearnOffer()) pet.declineLearn();
     clockOpen = true; clockPage = 2;
     levelSpeedSet(60); farewellLevelSet(73); eggPreferNewSet(true); stepCounterSet(true);
@@ -796,11 +805,13 @@ int main(){
     render();
     onTap(233, uiGameEggY());
     ck(gEggPreferNew, "and back on");
-    onTap(233, uiGameStepY());
-    ck(!gStepCounterEnabled, "the step button turns step counter off");
+    onTap(233, uiGameResetY());
+    ck(resetConfirm, "RESET GAME on the GAME page arms the confirmation dialog");
     render();
-    onTap(233, uiGameStepY());
-    ck(gStepCounterEnabled, "and back on");
+    int c1t, c1b, c2t, c2b;
+    uiConfirmRects(&c1t, &c1b, &c2t, &c2b);
+    onTap(233, (c2t + c2b) / 2);
+    ck(!resetConfirm && clockOpen, "tapping NO dismisses RESET GAME without wiping");
     render();
     clockOpen = false; clockPage = 0;
     levelSpeedSet(60); farewellLevelSet(73); eggPreferNewSet(true); stepCounterSet(true);

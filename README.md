@@ -581,12 +581,13 @@ price before you accept it.
 
 ### Settings, jukebox, step counter & starting over
 Settings is **three pages**, paged from the rim like every other paged screen:
-- Page 1: Sound ON/OFF, volume (0–10), **brightness** (1–10), language (7 languages).
+- Page 1: Sound ON/OFF, volume (0–10), **brightness** (1–10), language (7 languages), and **Step counter** (`ON` / `OFF`).
 - Page 2 (**Clock**): Year / Month / Day / Hour / Minute setters.
-- Page 3 (**Game**): Leveling speed, Farewell level gate, Egg preference (`NEW ONLY` / `ALL`), **Step counter** (`ON` / `OFF`), and **RESET GAME**.
+- Page 3 (**Game**): Leveling speed, Farewell level gate, Egg preference (`NEW ONLY` / `ALL`), and **RESET GAME**.
 
+- **Home long-press**: Holding on your awake companion on the Home screen plays its species cry, triggers a happy pose, and grants extra joy (`+10`) and bond (`+2`, within the daily cap).
 - **Jukebox** (**MENU → JUKEBOX**): 8 unlockable Game Boy chiptunes earned through badges, hatching, streaks, captures, and farewells. Playing a track makes your awake companion dance on screen and earns **+3 JOY** every 5 minutes (capped at 30 minutes/day). Stops automatically when the screen turns off or the pet sleeps.
-- **Step counter**: Uses the onboard QMI8658 accelerometer to count walking steps (with pocket light-sleep cadence when active) and grants daily milestones at **500** (snack: +15 food, +10 joy), **1,500** (+10 energy, +10 joy), **3,000** (+10 joy, +1 bond), and **5,000** (+3 training points into ATK/DEF/SPD under your IV cap, +20 joy). Toggle `OFF` anytime on **SETTINGS → GAME** to save power and pause step milestones without losing today's step count.
+- **Step counter**: Uses the onboard QMI8658 accelerometer to count walking steps (with pocket light-sleep cadence when active) and grants daily milestones at **2,500** (+15 food, +10 joy, +1 item), **5,000** (+20 joy, +10 energy, +3 bond, +1 item), and **10,000** (+3 training points into ATK/DEF/SPD under your IV cap, +30 joy, +5 bond, +1 item). Toggle `OFF` anytime on **SETTINGS** (Page 1) to save power and pause step milestones without losing today's step count. Gym and Elite 4 wins also drop 1 random item from the bag pool.
 - **Brightness** is a level 1–10 and it is **saved**, so it survives a reboot and
   travels in your `.tpsave` backup. It is a *ceiling* on the automatic dimming
   rather than a replacement for it — the idle dimming and the sleep dimming are

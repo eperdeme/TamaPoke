@@ -94,6 +94,7 @@ int main(){
   clearAll(); clockOpen=true; clockPage=0; check("settings");
   clearAll(); clockOpen=true; clockPage=1; check("clock");
   clearAll(); clockOpen=true; clockPage=2; check("game");
+  { extern bool resetConfirm; resetConfirm=true; check("gamereset"); resetConfirm=false; }
   // Every player page, one per ladder, so a ladder added later brings its page.
   for (uint8_t p = 0; p < GYM_REGIONS; p++) {
     clearAll(); playerOpen=true; playerPage=p;

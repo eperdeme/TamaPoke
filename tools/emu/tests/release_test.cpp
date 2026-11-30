@@ -404,8 +404,19 @@ int main(){
     ck(!strcmp(SCREEN_NAME[uiCurrentScreen()],"main"),
        "and back on the main screen, or the check below proves nothing");
     confirmUntil=0; holdFired=false;
-    hold(233,200,3400);                     // the creature itself
+    extern int g_emuCryCount; extern int16_t g_emuCryDex;
+    pet.joy = 50;
+    int criesBefore = g_emuCryCount;
+    hold(233,200,1200);                     // the creature itself: cuddle + cry
     ck(confirmUntil==0, "holding the creature on the main screen no longer offers to release it (issue #24)");
+    ck(g_emuCryCount == criesBefore + 1 && g_emuCryDex == pet.speciesId,
+       "holding the creature on the main screen plays its species cry");
+    ck(pet.joy == 60, "and gives extra joy (+10)");
+    pet.toggleLight();
+    hold(233,200,1200);
+    ck(g_emuCryCount == criesBefore + 1 && pet.sleeping,
+       "holding a sleeping creature neither wakes it nor plays its cry");
+    pet.toggleLight();
     confirmUntil=0;
 
     // A slight mis-tap in dead space must not close the box or a detail sheet (#24).

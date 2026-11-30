@@ -44,12 +44,20 @@ public:
   // its own roll into range.
   uint32_t weightTotal(const ItemKey *exclude = nullptr,
                        uint8_t excludeCount = 0) const;
+  // Roll one weighted item excluding `exclude` and any stack already at
+  // BAG_STACK_MAX, then add 1 to the bag if any eligible item remains.
+  ItemKey grantWeightedDrop(uint32_t roll, const ItemKey *exclude = nullptr,
+                            uint8_t excludeCount = 0);
 
   void clear();
 
 private:
   uint8_t counts[ITEM_COUNT] = { 0 };
   Preferences prefs;
+  bool begun = false;
 };
 
 extern Inventory bag;
+// Shared step-milestone drop callback for Pet::claimSteps(), keeping pet.cpp
+// decoupled from inventory.cpp while still sharing Inventory's weighted pool.
+ItemKey bagStepDrop(const ItemKey *exclude, uint8_t excludeCount);

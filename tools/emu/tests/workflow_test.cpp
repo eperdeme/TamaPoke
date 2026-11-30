@@ -307,7 +307,10 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
       require(!btlWon && btlYou.fainted(), "missing milestone: real battle loss rather than foe fleeing");
   }
   if (test.gym && test.ending == Ending::Victory) {
+    extern ItemKey btlWinItem;
     require(pet.hasBadge(0, 0, test.hard) && btlTrainGain > 0, "gym badge or training was not awarded");
+    require(btlWinItem != ITEM_NONE, "gym victory did not award an item drop");
+    preserved.items[btlWinItem]++;
     (test.hard ? preserved.hard : preserved.easy)[0] |= 1;
   }
   if (!test.gym && btlWon) {

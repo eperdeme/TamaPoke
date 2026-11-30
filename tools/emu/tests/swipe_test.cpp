@@ -521,6 +521,12 @@ int main(){
     onSwipe(1);
     if (clockPage != 1) { printf("FAIL  settings   swiped while resetConfirm was open\n"); bad++; }
     resetConfirm = false;
+    onSwipe(-1);
+    if (clockPage != 2) { printf("FAIL  settings   did not return to page 2\n"); bad++; }
+    resetConfirm = true;
+    onSwipe(1);
+    if (clockPage != 2) { printf("FAIL  settings   swiped off page 2 while resetConfirm was open\n"); bad++; }
+    resetConfirm = false;
     onSwipe(1); onSwipe(1);
     if (clockPage != 0 || !clockOpen) { printf("FAIL  settings   right swipe off start did not clamp\n"); bad++; }
     else printf("PASS  settings   horizontal swipes page 0..2 cleanly and clamp\n");

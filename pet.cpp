@@ -421,6 +421,7 @@ void Pet::begin() {
   stepsUnsaved = 0;
   stepToastUntil = 0;
   stepToastSteps = 0;
+  stepToastItem = ITEM_NONE;
   for (int i = 0; i < REGION_COUNT; i++) eggByRegion[i] = 0;
   if (!prefs.getBool("init", false)) {
     prefs.putBool("init", true);
@@ -743,9 +744,12 @@ void Pet::addSteps(uint32_t n) {
   }
 }
 
-uint8_t Pet::claimSteps() {
+uint8_t Pet::claimSteps(StepDropFn dropFn) {
   if (!gStepCounterEnabled || isEgg() || ceremony != CER_NONE || stepDay != today()) return 0;
   uint8_t top = 0;
+  ItemKey stepDrops[STEP_MS_COUNT] = {};
+  uint8_t dropN = 0;
+  ItemKey lastDrop = ITEM_NONE;
   for (uint8_t i = 0; i < STEP_MS_COUNT; i++) {
     if ((stepClaim & (1 << i)) || stepCount < STEP_MS[i]) continue;
     stepClaim |= (uint8_t)(1 << i);
@@ -763,11 +767,19 @@ uint8_t Pet::claimSteps() {
       joy = clamp100(joy + 30);
       addBond(5);
     }
+    if (dropFn) {
+      ItemKey dropped = dropFn(stepDrops, dropN);
+      if (dropped != ITEM_NONE) {
+        stepDrops[dropN++] = dropped;
+        lastDrop = dropped;
+      }
+    }
   }
   if (top) {
     heartUntil = millis() + HEART_MS;
-    stepToastUntil = millis() + 5000;
+    stepToastUntil = millis() + (lastDrop != ITEM_NONE ? 6000UL : 5000UL);
     stepToastSteps = STEP_MS[top - 1];
+    stepToastItem = lastDrop;
     save();
   }
   return top;
@@ -2178,15 +2190,23 @@ void Pet::clean() {
   save();
 }
 
-void Pet::caress() {
+void Pet::affection(uint8_t joyGain, uint32_t heartMs, uint8_t bondGain) {
   if (ceremony != CER_NONE) return;
   if (isEgg() || sleeping) return;
-  joy = clamp100(joy + 5);
-  heartUntil = millis() + HEART_MS;
+  joy = clamp100(joy + joyGain);
+  heartUntil = millis() + heartMs;
   const uint8_t oldBond = bond, oldCount = bondToday;
   const uint32_t oldDay = bondDay;
-  addBond(1);
+  addBond(bondGain);
   if (bond != oldBond || bondToday != oldCount || bondDay != oldDay) save();
+}
+
+void Pet::caress() {
+  affection(5, HEART_MS, 1);
+}
+
+void Pet::cuddle() {
+  affection(10, 2500UL, 2);
 }
 
 void Pet::eggTap() {

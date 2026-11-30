@@ -368,9 +368,10 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     partyOpen=true; boxOpen=true; boxSwapFrom=1;
   }
   else if (!strcmp(screen, "win")) {
+    extern ItemKey btlWinItem;
     startTrainerBattle(2, true);
     btlNewBadge = true; btlWinUntil = 60000; pet.badgesHard = 0x07;
-    btlTrainGain = 8; btlTrainWhich = 2;
+    btlTrainGain = 8; btlTrainWhich = 2; btlWinItem = IT_ULTRABALL;
   }
   else if (!strcmp(screen, "pmon")) {
     Pet t; t.dbgHatchAs(131,false); t.ivAtk=t.ivDef=t.ivSpe=t.ivHp=27;
