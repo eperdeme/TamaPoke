@@ -7,6 +7,7 @@
 #include "save.h"
 #include "music_ids.h"
 #include "steps.h"
+#include "items.h"
 
 // 1 tick = 1 minuto de juego. Baja este valor para probar mas rapido
 // (p. ej. 5000UL = las estadisticas caen 12x mas rapido).
@@ -524,6 +525,7 @@ public:
   uint8_t sleepAuto = SLEEP_NONE;   // who decided the current sleep state  // dormir / despertar
   void clean();
   void caress();  // tocar al bicho
+  void cuddle();  // pulsacion larga sobre el bicho: mas alegria y grito en el sketch
   void eggTap();  // tocar el huevo: 3 toques y eclosiona
   void newEgg();   // empezar de cero con un inicial aleatorio
   void release();  // soltar (pulsacion larga + confirmar)
@@ -769,10 +771,12 @@ public:
   uint8_t stepClaim = 0;
   uint32_t stepToastUntil = 0;
   uint16_t stepToastSteps = 0;
+  ItemKey stepToastItem = ITEM_NONE;
   bool stepToast() const { return millis() < stepToastUntil; }
   uint32_t stepsToday() const { return stepDay == today() ? stepCount : 0; }
   void addSteps(uint32_t n);
-  uint8_t claimSteps();
+  using StepDropFn = ItemKey (*)(const ItemKey *exclude, uint8_t excludeCount);
+  uint8_t claimSteps(StepDropFn dropFn = nullptr);
   void setStepsToday(uint32_t n);
 
 private:
@@ -831,6 +835,7 @@ private:
   void listenTick();     // one awake minute with a song on
   uint16_t stepsUnsaved = 0;
   void addBond(uint8_t amt);
+  void affection(uint8_t joyGain, uint32_t heartMs, uint8_t bondGain);
   uint8_t rollIV(int bonus) const;  // una tirada 8-31 empujada por el cuidado
   void rollIVs();                   // los 4, con las garantias de legendario/shiny
   uint8_t ivFromGene(uint8_t gene) const;  // migracion de guardados con genes

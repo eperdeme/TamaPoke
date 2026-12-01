@@ -72,6 +72,22 @@ int main(){
   for (uint32_t r=0;r<90;r++) if (grown.weightedDrop(r,ex,1)==IT_POKEBALL) never=false;
   ck(never, "and it can no longer be drawn");
 
+  // ---- grantWeightedDrop respects stack cap --------------------------------
+  {
+    Inventory dropInv; dropInv.clear();
+    ItemKey first = dropInv.grantWeightedDrop(0);
+    ck(first == IT_POKEBALL && dropInv.count(IT_POKEBALL) == 1,
+       "grantWeightedDrop adds 1 of the rolled item");
+    dropInv.add(IT_POKEBALL, BAG_STACK_MAX);
+    ItemKey skipFull = dropInv.grantWeightedDrop(0);
+    ck(skipFull == IT_GREATBALL && dropInv.count(IT_GREATBALL) == 1 &&
+       dropInv.count(IT_POKEBALL) == BAG_STACK_MAX,
+       "grantWeightedDrop skips stacks already at BAG_STACK_MAX");
+    for (uint8_t k = 1; k < ITEM_COUNT; k++) dropInv.add(k, BAG_STACK_MAX);
+    ck(dropInv.grantWeightedDrop(0) == ITEM_NONE,
+       "grantWeightedDrop returns ITEM_NONE when every droppable stack is full");
+  }
+
   // ---- shiny ---------------------------------------------------------------
   ck(wildShinyThreshold(0)==100, "the base shiny rate is exactly 1/4096");
   ck(wildShinyThreshold(1)==100+4096, "each bonus point is one percentage point");

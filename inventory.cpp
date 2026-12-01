@@ -9,7 +9,8 @@ Inventory bag;
 void Inventory::begin() {
   memset(counts, 0, sizeof(counts));
   // Checked so a failure is at least visible; see the note in Party::begin().
-  if (!prefs.begin("tamapoke", false))
+  begun = prefs.begin("tamapoke", false);
+  if (!begun)
     Serial.println("save: NVS would not open for the bag");
   size_t stored = prefs.getBytesLength("bag");
   if (stored) {
@@ -37,6 +38,7 @@ void Inventory::begin() {
 }
 
 void Inventory::save() {
+  if (!begun) begun = prefs.begin("tamapoke", false);
   prefs.putBytes("bag", counts, sizeof(counts));
 }
 
@@ -115,4 +117,28 @@ ItemKey Inventory::weightedDrop(uint32_t roll, const ItemKey *exclude,
     at -= w;
   }
   return ITEM_NONE;
+}
+
+ItemKey Inventory::grantWeightedDrop(uint32_t roll, const ItemKey *exclude,
+                                     uint8_t excludeCount) {
+  ItemKey blocked[ITEM_COUNT];
+  uint8_t bn = 0;
+  auto pushBlocked = [&](ItemKey k) {
+    if (!itemValid(k) || bn >= ITEM_COUNT) return;
+    if (!excluded(k, blocked, bn)) blocked[bn++] = k;
+  };
+  if (exclude) {
+    for (uint8_t i = 0; i < excludeCount; i++) pushBlocked(exclude[i]);
+  }
+  for (uint8_t k = 1; k < ITEM_COUNT; k++) {
+    if (counts[k] >= BAG_STACK_MAX) pushBlocked(k);
+  }
+  uint32_t total = weightTotal(blocked, bn);
+  if (!total) return ITEM_NONE;
+  ItemKey k = weightedDrop(roll, blocked, bn);
+  return (k != ITEM_NONE && add(k, 1) > 0) ? k : ITEM_NONE;
+}
+
+ItemKey bagStepDrop(const ItemKey *exclude, uint8_t excludeCount) {
+  return bag.grantWeightedDrop((uint32_t)random(0x7fffffff), exclude, excludeCount);
 }

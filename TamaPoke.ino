@@ -437,11 +437,12 @@ void focusRecover();
 int gameStepAt(int r, int16_t x, int16_t y);
 int uiGameRowY(int r);
 int uiGameEggY();
-int uiGameStepY();
+int uiGameResetY();
 bool gameEggAt(int16_t x, int16_t y);
-bool gameStepToggleAt(int16_t x, int16_t y);
+bool gameResetAt(int16_t x, int16_t y);
 void setStepCounter(bool on);
 void drawStepPill();
+bool mainPetHold(int16_t x, int16_t y);
 int uiGameBtnX(int step);
 void lifeSpanText(char *out, size_t cap);
 void renderGameOptions();
@@ -681,6 +682,7 @@ bool gEmuDebug = false;
 bool btlPetIn = false;       // was the live pet in the squad?
 uint8_t btlTrainGain = 0;    // what the win trained, for the win screen
 uint8_t btlTrainWhich = 0;
+ItemKey btlWinItem = ITEM_NONE;  // item dropped on gym/E4 victory
 bool btlLink = false;      // this fight is against another device
 bool btlLinkHost = false;
 static bool gymUnlocked(uint8_t idx, bool hard) {
@@ -910,7 +912,7 @@ static inline bool btlCellHit(int i, int16_t x, int16_t y) {
 #define SET_VOL   1
 #define SET_BRIGHT 2
 #define SET_LANG  3
-#define SET_RESET 4
+#define SET_STEPS 4
 
 // The type quiz (it took the memory game's place). See the essay above startMemoGame().
 #define QUIZ_MS 20000UL      // one clock for the whole game, like the ball game
@@ -1552,7 +1554,7 @@ void loop() {
   if (gStepCounterEnabled) {
     float ax, ay, az;
     if (imuReadAccel(ax, ay, az)) pet.addSteps(stepper.feed(ax, ay, az, now));
-    uint8_t stepMs = pet.claimSteps();
+    uint8_t stepMs = pet.claimSteps(bagStepDrop);
     if (stepMs && !screenOff && !pet.sleeping)
       sfxPlay(stepMs >= STEP_MS_COUNT ? SFX_MEDAL : SFX_HEART);
   } else {
@@ -2121,6 +2123,28 @@ bool inPetZone(int16_t x, int16_t y) {
   return x > 110 && x < 356 && y > 95 && y < 310;
 }
 
+// Holding on an awake, hatched companion on Home cuddles it (+joy/+bond),
+// plays its species cry, and strikes a happy pose without ever opening a
+// destructive confirmation dialog (issue #24).
+bool mainPetHold(int16_t x, int16_t y) {
+  if (uiCurrentScreen() != SCR_MAIN || feedMenuUntil || choiceKind ||
+      confirmUntil || bathUntil || pet.isEgg() || pet.sleeping ||
+      pet.ceremony != CER_NONE || pet.evolving() || !inPetZone(x, y))
+    return false;
+  pet.cuddle();
+  audioCry(pet.speciesId);
+  uint8_t flair = pmd.has(PMD_POSE) ? PMD_POSE
+                  : (pmd.has(PMD_NOD) ? PMD_NOD : 0xFF);
+  if (flair != 0xFF) {
+    uint32_t now = millis();
+    beh.mode = 2;
+    beh.act = flair;
+    beh.t0 = now;
+    beh.until = now + pmdActTotalMs(pmd.acts[flair]) * 2;
+  }
+  return true;
+}
+
 // el toque se resuelve al LEVANTAR el dedo para distinguir tap de deslizar
 void handleTouch() {
   static uint32_t lastPoll = 0;
@@ -2186,6 +2210,9 @@ void handleTouch() {
     // One question with one answer, so a new screen cannot be forgotten.
     if (!holdFired && !swallowGesture && !rimActive && millis() - tStart >= 1000 &&
         abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && boxHubHold(tX0, tY0))
+      holdFired = true;
+    if (!holdFired && !swallowGesture && !rimActive && millis() - tStart >= 900 &&
+        abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && mainPetHold(tX0, tY0))
       holdFired = true;
     // There used to be a 3 s hold on the creature here that opened the release
     // dialog. It is gone (issue #24): holding a pet you are petting is too easy
@@ -5971,22 +5998,23 @@ static void renderClockOptions() {
     gfx->setCursor(CX - (int)strlen(lp) * 6, ry + rh / 2 - 8);
     gfx->print(lp);
   }
-  // reset: drawn as the destructive thing it is, and it only ever OPENS the
-  // confirm -- see clockTap()
+  // steps: a full-width switch alongside Sound and Brightness
   {
-    setRowRect(SET_RESET, &rx, &ry, &rw, &rh);
-    gfx->fillRoundRect(rx, ry, rw, rh, 10, UI_TRACK);
-    gfx->drawRoundRect(rx, ry, rw, rh, 10, UI_BAR_BAD);
-    gfx->setTextColor(UI_BAR_BAD);
+    setRowRect(SET_STEPS, &rx, &ry, &rw, &rh);
+    const char *sl = T(gStepCounterEnabled ? S_STEP_ON : S_STEP_OFF);
+    gfx->fillRoundRect(rx, ry, rw, rh, 10, gStepCounterEnabled ? UI_BAR_OK : UI_WHITE);
+    gfx->drawRoundRect(rx, ry, rw, rh, 10, UI_INK);
+    gfx->setTextColor(gStepCounterEnabled ? UI_BG_DAY : UI_INK);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(T(S_RESET)) * 6, ry + rh / 2 - 8);
-    gfx->print(T(S_RESET));
+    gfx->setCursor(CX - (int)strlen(sl) * 6, ry + rh / 2 - 8);
+    gfx->print(sl);
   }
 }
 
 // ---------- page 3: GAME ----------------------------------------------------
 // The settings that change how a life runs: real minutes per level (1..60),
-// farewell level (50..100), and whether eggs prefer unfinished lines. Each
+// farewell level (50..100), whether eggs prefer unfinished lines, and RESET GAME
+// (tucked onto page 3 so the destructive wipe is two page turns away). Each
 // numeric value sits between four buttons (-10, -1, +1, +10) that stop at the
 // ends rather than wrapping, with a "ONE LIFE" duration readout underneath.
 #define GAME_ROW_H 44
@@ -5998,8 +6026,8 @@ static void renderClockOptions() {
 #define GAME_LIFE_Y 226
 #define GAME_EGG_Y 252
 #define GAME_EGG_H UI_TAP_MIN
-#define GAME_STEP_Y 308
-#define GAME_STEP_H UI_TAP_MIN
+#define GAME_RESET_Y 308
+#define GAME_RESET_H UI_TAP_MIN
 
 void setStepCounter(bool on) {
   stepCounterSet(on);
@@ -6024,16 +6052,16 @@ int gameStepAt(int r, int16_t x, int16_t y) {
 }
 int uiGameRowY(int r) { return GAME_ROW_Y(r) + GAME_ROW_H / 2; }
 int uiGameEggY() { return GAME_EGG_Y + GAME_EGG_H / 2; }
-int uiGameStepY() { return GAME_STEP_Y + GAME_STEP_H / 2; }
+int uiGameResetY() { return GAME_RESET_Y + GAME_RESET_H / 2; }
 bool gameEggAt(int16_t x, int16_t y) {
   int rx, rw;
   gameToggleRect(GAME_EGG_Y, GAME_EGG_H, &rx, &rw);
   return y >= GAME_EGG_Y && y <= GAME_EGG_Y + GAME_EGG_H && x >= rx && x <= rx + rw;
 }
-bool gameStepToggleAt(int16_t x, int16_t y) {
+bool gameResetAt(int16_t x, int16_t y) {
   int rx, rw;
-  gameToggleRect(GAME_STEP_Y, GAME_STEP_H, &rx, &rw);
-  return y >= GAME_STEP_Y && y <= GAME_STEP_Y + GAME_STEP_H && x >= rx && x <= rx + rw;
+  gameToggleRect(GAME_RESET_Y, GAME_RESET_H, &rx, &rw);
+  return y >= GAME_RESET_Y && y <= GAME_RESET_Y + GAME_RESET_H && x >= rx && x <= rx + rw;
 }
 int uiGameBtnX(int step) {
   const int l0 = CX - GAME_HALF, l1 = l0 + GAME_BTN_W + GAME_BTN_GAP;
@@ -6117,17 +6145,17 @@ void renderGameOptions() {
     }
   }
 
-  // Step counter toggle pill
+  // Reset game: drawn as the destructive thing it is, and it only ever OPENS
+  // the confirm -- see gameOptionsTap() / clockTap()
   {
     int rx, rw;
-    gameToggleRect(GAME_STEP_Y, GAME_STEP_H, &rx, &rw);
-    const char *sl = T(gStepCounterEnabled ? S_STEP_ON : S_STEP_OFF);
-    gfx->fillRoundRect(rx, GAME_STEP_Y, rw, GAME_STEP_H, 10, gStepCounterEnabled ? UI_BAR_OK : UI_WHITE);
-    gfx->drawRoundRect(rx, GAME_STEP_Y, rw, GAME_STEP_H, 10, UI_INK);
-    gfx->setTextColor(gStepCounterEnabled ? UI_BG_DAY : UI_INK);
+    gameToggleRect(GAME_RESET_Y, GAME_RESET_H, &rx, &rw);
+    gfx->fillRoundRect(rx, GAME_RESET_Y, rw, GAME_RESET_H, 10, UI_TRACK);
+    gfx->drawRoundRect(rx, GAME_RESET_Y, rw, GAME_RESET_H, 10, UI_BAR_BAD);
+    gfx->setTextColor(UI_BAR_BAD);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(sl) * 6, GAME_STEP_Y + GAME_STEP_H / 2 - 8);
-    gfx->print(sl);
+    gfx->setCursor(CX - (int)strlen(T(S_RESET)) * 6, GAME_RESET_Y + GAME_RESET_H / 2 - 8);
+    gfx->print(T(S_RESET));
   }
 }
 
@@ -6137,9 +6165,9 @@ void gameOptionsTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     return;
   }
-  if (gameStepToggleAt(x, y)) {
-    setStepCounter(!gStepCounterEnabled);
-    sfxPlay(SFX_TAP);
+  if (gameResetAt(x, y)) {                       // ASKS. Always.
+    resetConfirm = true;
+    sfxPlay(SFX_DENY);
     return;
   }
   for (int r = 0; r < 2; r++) {
@@ -6322,9 +6350,9 @@ void clockTap(int16_t x, int16_t y) {
         sfxPlay(SFX_TAP);
         return;
       }
-      if (i == SET_RESET) {                      // ASKS. Always.
-        resetConfirm = true;
-        sfxPlay(SFX_DENY);
+      if (i == SET_STEPS) {
+        setStepCounter(!gStepCounterEnabled);
+        sfxPlay(SFX_TAP);
         return;
       }
     }
@@ -6900,6 +6928,7 @@ void startLinkBattle() {
   btlWon = false;
   btlMenu = 0;
   btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
   btlSwapWho = -1;
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
@@ -6934,6 +6963,7 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   btlWon = false;
   btlMenu = 0;
   btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
   btlSwapWho = -1;
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
@@ -6968,6 +6998,7 @@ void startBattle(int16_t dex, uint8_t lvl) {
   btlWon = false;
   btlMenu = 0;
   btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
   btlSwapWho = -1;
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
@@ -7094,11 +7125,8 @@ static void wildGrantDrops() {
   wildDropN = 0;
   uint8_t n = wildDropCount(btlHard, (uint8_t)random(100));
   for (uint8_t i = 0; i < n && i < 4; i++) {
-    uint32_t total = bag.weightTotal(wildDrops, wildDropN);
-    if (!total) break;
-    ItemKey k = bag.weightedDrop((uint32_t)random(total), wildDrops, wildDropN);
+    ItemKey k = bag.grantWeightedDrop((uint32_t)random(0x7fffffff), wildDrops, wildDropN);
     if (!k) break;
-    bag.add(k);
     wildDrops[wildDropN++] = k;
     btlSay(T(S_FOUND_ITEM), itemEntry(k).name);
   }
@@ -7286,6 +7314,7 @@ static void btlResolve(uint8_t yourMove) {
     btlWon = btlFoe.fainted();
     btlNewBadge = false;
     btlTrainGain = 0;
+    btlWinItem = ITEM_NONE;
     if (btlWon && btlTrainer >= 0 && !pet.hasBadge(btlRegion, btlTrainer, btlHard)) {
       pet.winBadge(btlRegion, btlTrainer, btlHard);
       btlNewBadge = true;
@@ -7301,6 +7330,8 @@ static void btlResolve(uint8_t yourMove) {
       uint8_t amt = (btlHard ? 6 + random(5) : 3 + random(3)) + btlTrainer / 3;
       btlTrainGain = pet.rewardTraining(amt, btlTrainWhich);
     }
+    if (btlWon && !btlLink && btlTrainer >= 0)
+      btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
     audioMusic(btlWon ? MUS_VICTORY : MUS_NONE);
     if (btlWon) sfxPlay(SFX_VICTORY);
     // Tell the peer before anything else: if we stop here without sending, the
@@ -7466,14 +7497,14 @@ void renderWin() {
     if (btlNewBadge) {
       gfx->setTextColor(UI_BAR_OK);
       gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(T(S_BTL_NEWBADGE)) * 6, 286);
+      gfx->setCursor(CX - strlen(T(S_BTL_NEWBADGE)) * 6, 266);
       gfx->print(T(S_BTL_NEWBADGE));
     }
   }
   snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.badgeCountIn(btlRegion, btlHard));
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 316);
+  gfx->setCursor(CX - (int)strlen(l) * 6, 294);
   gfx->print(l);
 
   // what the win was worth beyond the badge
@@ -7483,18 +7514,25 @@ void renderWin() {
              T(NAMES[btlTrainWhich % 3]), btlTrainGain);
     gfx->setTextColor(UI_BAR_OK);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 344);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 322);
     gfx->print(l);
   } else if (btlPetIn && btlTrainer >= 0) {
     gfx->setTextColor(UI_INK_SOFT);
     gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 348);
+    gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 326);
     gfx->print(T(S_WIN_MAXED));
+  }
+  if (btlWinItem != ITEM_NONE) {
+    snprintf(l, sizeof(l), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+    gfx->setTextColor(UI_TEXT_WARN);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 350);
+    gfx->print(l);
   }
 
   gfx->setTextColor(UI_INK_SOFT);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 380);
+  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 386);
   gfx->print(T(S_BACK));
   gfx->flush();
 }
@@ -9815,6 +9853,7 @@ bool startWildBattle(uint8_t region, bool hard) {
   btlMenu = 0;
   btlBagPage = 0;
   btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
   btlSwapWho = -1;
   btlFaintUntil[0] = btlFaintUntil[1] = 0;
   btlEnterUntil[0] = btlEnterUntil[1] = 0;
@@ -11329,8 +11368,11 @@ const char *statusMsg() {
     return tuneBuf;
   }
   if (gStepCounterEnabled && pet.stepToast()) {
-    static char stepBuf[24];
-    snprintf(stepBuf, sizeof(stepBuf), T(S_STEP_GOAL_FMT), pet.stepToastSteps);
+    static char stepBuf[40];
+    if (pet.stepToastItem != ITEM_NONE && pet.stepToastUntil - millis() <= 3000)
+      snprintf(stepBuf, sizeof(stepBuf), T(S_FOUND_ITEM), itemEntry(pet.stepToastItem).name);
+    else
+      snprintf(stepBuf, sizeof(stepBuf), T(S_STEP_GOAL_FMT), pet.stepToastSteps);
     return stepBuf;
   }
   if (pet.showHeart()) return T(S_LIKES);
