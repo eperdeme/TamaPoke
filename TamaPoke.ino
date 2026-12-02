@@ -143,11 +143,11 @@ int16_t monFor = -2;
 bool monShinyFor = false;
 
 // comportamiento del bicho en pantalla
-struct {
+struct PetBeh {
   uint8_t mode = 0;     // 0 idle, 1 paseo, 2 gesto one-shot
   uint8_t act = PMD_IDLE;
   uint32_t t0 = 0;      // inicio de la animacion en curso
-  uint32_t until = 0;   // fin del estado actual
+  uint64_t until = 0;   // fin del estado actual
   float x = 233, targetX = 233;
 } beh;
 #define PET_GROUND 304  // linea de suelo de la mascota
@@ -2142,7 +2142,7 @@ bool mainPetHold(int16_t x, int16_t y) {
     beh.mode = 2;
     beh.act = flair;
     beh.t0 = now;
-    beh.until = now + pmdActTotalMs(pmd.acts[flair]) * 2;
+    beh.until = deadlineIn(pmdActTotalMs(pmd.acts[flair]) * 2);
   }
   return true;
 }
@@ -7025,7 +7025,6 @@ static void btlApplyResult() {
 
   // The wire says "host"/"guest"; here we are always the guest, so their fields
   // are the foe's and ours are ours.
-  uint32_t now = millis();
   if (r.guestIdx < btlSquadN && r.guestIdx != btlSquadAt) {
     btlSquad[btlSquadAt] = btlYou;
     btlSquadAt = r.guestIdx;
@@ -7228,7 +7227,6 @@ static void btlResolve(uint8_t yourMove) {
   // the AI -- and the host is the only side that runs this at all.
   uint8_t foeMove;
   bool foeSwitched = false;
-  uint32_t now = millis();
   if (btlLink) {
     // Off the wire, never from the AI. A switch is carried in the same message
     // as a move, and like our own switch it costs the turn: they change, we act.
@@ -7700,7 +7698,6 @@ void renderBattle() {
 
 // Brings on the flagged replacement and starts its entrance.
 static void btlDoSwap() {
-  uint32_t now = millis();
   if (btlSwapWho == 1 && btlLink) {
     btlFoeSquad[btlFoeAt] = btlFoe;
     // the next one still standing, not simply the next index
@@ -10972,7 +10969,7 @@ void drawBath() {
         beh.mode = 2;
         beh.act = PMD_POSE;
         beh.t0 = now;
-        beh.until = now + pmdActTotalMs(pmd.acts[PMD_POSE]) * 2;
+        beh.until = deadlineIn(pmdActTotalMs(pmd.acts[PMD_POSE]) * 2);
       }
     }
     return;
@@ -11061,7 +11058,7 @@ void behNext() {
   if (r < 35 && (pmd.has(PMD_WALKL) || pmd.has(PMD_WALKR))) {
     beh.mode = 1;  // paseo
     beh.targetX = 150 + random(176);
-    beh.until = now + 15000;
+    beh.until = deadlineIn(15000);
   } else if (r < 60) {
     // gesto aleatorio entre los disponibles
     // (Hop fuera: salta demasiado alto; Sit fuera: mira hacia atras)
@@ -11072,14 +11069,14 @@ void behNext() {
     if (n) {
       beh.mode = 2;
       beh.act = pick[random(n)];
-      beh.until = now + pmdActTotalMs(pmd.acts[beh.act]);
+      beh.until = deadlineIn(pmdActTotalMs(pmd.acts[beh.act]));
       return;
     }
     beh.mode = 0;
-    beh.until = now + 2000 + random(3000);
+    beh.until = deadlineIn(2000 + random(3000));
   } else {
     beh.mode = 0;  // mirar al frente
-    beh.until = now + 2000 + random(3000);
+    beh.until = deadlineIn(2000 + random(3000));
   }
 }
 
@@ -11113,7 +11110,7 @@ void drawPetPMD() {
     return;
   } else {
     // contento: el planificador decide (idle / paseo / gesto)
-    if (now > beh.until) behNext();
+    if (!deadlinePending(beh.until)) behNext();
     if (beh.mode == 1) {
       float d = beh.targetX - beh.x;
       if (fabsf(d) < 4) {

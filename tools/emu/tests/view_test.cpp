@@ -56,6 +56,9 @@ void quizNextQuestion();
 void quizOptRect(int i, int *x, int *y, int *w, int *h);
 void renderMemo();
 int uiQuizOpts();
+struct PetBeh { uint8_t mode; uint8_t act; uint32_t t0; uint64_t until; float x, targetX; };
+extern PetBeh beh; extern bool galleryOpen;
+bool mainPetHold(int16_t x, int16_t y); void drawPetPMD();
 // The emulator's clock, nudged deterministically so the sequence can be walked
 // forward without the test sleeping for seconds. See clock.cpp.
 void emuAdvanceMs(uint32_t ms);
@@ -705,6 +708,38 @@ int main(){
     tapOpt(quizAns);
     ck(memoOver && memoBest == 1, "the same deadline is enforced across the wrap");
     leaveMemo();
+
+    // Companion behavior deadlines (beh.until) must also survive millis() wrapping.
+    galleryOpen = false;
+    pet.dbgHatchAs(4, false);
+    while (pet.hasLearnOffer()) pet.declineLearn();
+    pet.fullness = pet.joy = pet.energy = pet.hygiene = 100;
+    pet.poops = 0; pet.sleeping = false; pet.musicOn = false;
+    ensureMon();
+    emuAdvanceMs(UINT32_MAX - 200U - millis());
+    (void)millis64();
+    ck(mainPetHold(233, 250) && beh.mode == 2, "cuddle pose starts just before millis wraps");
+    const uint32_t poseT0 = beh.t0;
+    emuAdvanceMs(100);
+    drawPetPMD();
+    ck(beh.mode == 2 && beh.t0 == poseT0 && deadlinePending(beh.until),
+       "cuddle pose set before wrap does not expire on the next pre-wrap frame");
+
+    emuAdvanceMs(100);                 // cross that wrap cleanly first
+    (void)millis64();
+    emuAdvanceMs(UINT32_MAX - 25000U - millis());
+    (void)millis64();
+    beh.until = 0;
+    drawPetPMD();                      // behNext() schedules a 2..15 s deadline before the wrap
+    const uint64_t preSleepUntil = beh.until;
+    pet.sleeping = true;
+    emuAdvanceMs(30000);               // wrap while asleep; preSleepUntil is now in the past
+    (void)millis64();
+    pet.sleeping = false;
+    drawPetPMD();
+    ck(beh.until != preSleepUntil && deadlinePending(beh.until),
+       "companion behavior scheduler resumes after wrapping while asleep");
+
     emuSetClockPaused(false);
   }
 

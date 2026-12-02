@@ -370,7 +370,7 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strcmp(screen, "win")) {
     extern ItemKey btlWinItem;
     startTrainerBattle(2, true);
-    btlNewBadge = true; btlWinUntil = 60000; pet.badgesHard = 0x07;
+    btlNewBadge = true; btlWinUntil = deadlineIn(60000); pet.badgesHard = 0x07;
     btlTrainGain = 8; btlTrainWhich = 2; btlWinItem = IT_ULTRABALL;
   }
   else if (!strcmp(screen, "pmon")) {
