@@ -17,7 +17,7 @@ extern Pet pet;
 extern bool battleOpen, btlOver;
 extern Combatant btlYou, btlFoe;
 extern uint8_t btlMsgCount;
-extern uint32_t btlHitUntil[2], btlLungeUntil[2];
+extern uint64_t btlHitUntil[2], btlLungeUntil[2];
 extern uint16_t btlHpShown[2];
 void startBattle(int16_t dex, uint8_t lvl);
 

@@ -110,7 +110,7 @@ String FakeSerial::readStringUntil(char) {
 void emuSetSpriteDir(const char *);
 void startBattle(int16_t dex, uint8_t lvl);
 extern Combatant btlYou, btlFoe;
-extern uint32_t btlLungeUntil[2], btlHitUntil[2];
+extern uint64_t btlLungeUntil[2], btlHitUntil[2];
 extern uint8_t btlMenu;
 void startTrainerBattle(uint8_t idx, bool hard);
 uint8_t currentExploreRegion();
@@ -139,7 +139,7 @@ extern uint8_t playerPage, medalsPage;
 extern bool gymHard, pickOpen;
 extern uint8_t partyDetail;
 extern bool boxOpen; extern uint8_t boxSwapFrom;
-extern bool btlNewBadge; extern uint32_t btlWinUntil;
+extern bool btlNewBadge; extern uint64_t btlWinUntil;
 extern uint8_t pickTrainer, pickPage;
 void pickDefault(uint8_t cap);
 extern bool pickHard;
@@ -291,8 +291,8 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strcmp(screen, "battleanim")) {
     startBattle(9, 50);
     btlFoe.hp = btlFoe.maxHp / 3;      // bar mid-drain
-    btlLungeUntil[0] = millis() + 130; // you mid-lunge
-    btlHitUntil[1] = millis() + 300;   // foe flinching
+    btlLungeUntil[0] = deadlineIn(130); // you mid-lunge
+    btlHitUntil[1] = deadlineIn(300);  // foe flinching
   }
   else if (!strncmp(screen, "eat", 3) && screen[3] >= '0' && screen[3] <= '3') {   // eatN_MS: item N, MS in
     onTap(92, 352);                               // open the picker...

@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Preferences.h>
+#include "deadline.h"
 #include "dex.h"
 #include "trainers.h"   // GYM_REGIONS sizes the badge masks
 #include "party.h"
@@ -551,13 +552,12 @@ public:
 
   bool isEgg() const { return speciesId < 0; }
   uint8_t eggCracks() const { return eggTaps; }
-  bool eating() const { return millis() < eatUntil; }
-  uint32_t eatLeftMs() const { uint32_t n = millis(); return (int32_t)(eatUntil - n) > 0 ? eatUntil - n : 0; }
-  bool showHeart() const { return millis() < heartUntil; }
-  bool evolving() const { return millis() < evolveUntil; }
+  bool eating() const { return deadlinePending(eatUntil); }
+  uint32_t eatLeftMs() const { return deadlineLeft(eatUntil); }
+  bool showHeart() const { return deadlinePending(heartUntil); }
+  bool evolving() const { return deadlinePending(evolveUntil); }
   float evolveT() const {     // progreso de la animacion de evolucion 0..1
-    uint32_t n = millis();
-    uint32_t left = evolveUntil > n ? evolveUntil - n : 0;
+    uint32_t left = deadlineLeft(evolveUntil);
     return 1.0f - (float)left / (float)EVOLVE_ANIM_MS;
   }
   bool canEvolveNow() const;  // condiciones de evolucion cumplidas (lista)
@@ -686,16 +686,15 @@ public:
   // progreso de la ceremonia de despedida/escapada, 0..1 (para animarla)
   float ceremonyT() const {
     if (ceremony == CER_NONE) return 0.0f;
-    uint32_t n = millis();
-    uint32_t left = ceremonyUntil > n ? ceremonyUntil - n : 0;
+    uint32_t left = deadlineLeft(ceremonyUntil);
     return 1.0f - (float)left / (float)CEREMONY_MS;
   }
 
   // racha / vinculo / medallas / nombre
   void rename(const char *name);
   bool hasMedal(uint16_t m) const { return medals & m; }
-  bool showMedal() const { return millis() < medalUntil; }
-  bool showMilestone() const { return millis() < milestoneUntil; }
+  bool showMedal() const { return deadlinePending(medalUntil); }
+  bool showMilestone() const { return deadlinePending(milestoneUntil); }
   int careBonus() const;  // mejora del huevo por racha + vinculo
   // Has today's care already been registered? THE single answer, so the UI does
   // not keep its own idea of when a day turns over: registerCare() decides that,
@@ -758,8 +757,8 @@ public:
   bool tuneEarned(uint8_t t) const;
   uint16_t checkTunes(bool announce = true);
   uint8_t tuneToastId = 0;
-  uint32_t tuneToastUntil = 0;
-  bool tuneToast() const { return millis() < tuneToastUntil; }
+  uint64_t tuneToastUntil = 0;
+  bool tuneToast() const { return deadlinePending(tuneToastUntil); }
   bool musicOn = false;
   uint8_t listenMin = 0;
   uint32_t listenDay = 0;
@@ -769,10 +768,10 @@ public:
   uint32_t stepCount = 0;
   uint32_t stepDay = 0;
   uint8_t stepClaim = 0;
-  uint32_t stepToastUntil = 0;
+  uint64_t stepToastUntil = 0;
   uint16_t stepToastSteps = 0;
   ItemKey stepToastItem = ITEM_NONE;
-  bool stepToast() const { return millis() < stepToastUntil; }
+  bool stepToast() const { return deadlinePending(stepToastUntil); }
   uint32_t stepsToday() const { return stepDay == today() ? stepCount : 0; }
   void addSteps(uint32_t n);
   using StepDropFn = ItemKey (*)(const ItemKey *exclude, uint8_t excludeCount);
@@ -801,9 +800,9 @@ private:
   // Real minutes ticked since boot. Drives the every-2/3-minute needs, which used
   // to read ageMinutes and would misfire once age moves faster than 1 min/min.
   uint32_t liveMinutes = 0;
-  uint32_t eatUntil = 0;
-  uint32_t heartUntil = 0;
-  uint32_t evolveUntil = 0;
+  uint64_t eatUntil = 0;
+  uint64_t heartUntil = 0;
+  uint64_t evolveUntil = 0;
   int16_t eggTarget = 1;       // dex oculto que saldra del huevo
   bool eggShiny = false;       // sorpresa sorteada al crear el huevo
   uint8_t eggTaps = 0;
@@ -823,12 +822,12 @@ private:
   uint8_t calmToday = 0;
   uint32_t calmDay = 0;
   void calmBondTick();
-  uint32_t ceremonyUntil = 0;
+  uint64_t ceremonyUntil = 0;
   // Player-wide action allowance and its day, stored together in the pet checkpoint.
   uint8_t bondToday = 0;
   uint32_t bondDay = 0;
-  uint32_t medalUntil = 0;     // celebracion de medalla en pantalla
-  uint32_t milestoneUntil = 0; // celebracion de hito de racha
+  uint64_t medalUntil = 0;     // celebracion de medalla en pantalla
+  uint64_t milestoneUntil = 0; // celebracion de hito de racha
 
   uint32_t today() const { return lastSeenEpoch ? lastSeenEpoch / 86400 : 0; }
   void registerCare();   // primer cuidado del dia: racha + vinculo

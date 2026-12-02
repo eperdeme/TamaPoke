@@ -662,7 +662,7 @@ void Pet::syncClock(uint32_t nowEpoch) {
 
 void Pet::update(uint32_t nowMs) {
   // fin de ceremonia: la criatura se va y queda un huevo nuevo
-  if (ceremony != CER_NONE && millis() > ceremonyUntil) {
+  if (ceremony != CER_NONE && !deadlinePending(ceremonyUntil)) {
     snapshotForParty();  // hand it over BEFORE newEgg() erases everything
     newEgg();
     return;
@@ -714,7 +714,7 @@ uint16_t Pet::checkTunes(bool announce) {
     pendingSave = true;
     for (uint8_t t = 0; t < TUNE_COUNT; t++)
       if ((fresh >> t) & 1) tuneToastId = t;
-    tuneToastUntil = millis() + 4000;
+    tuneToastUntil = deadlineIn(4000);
   }
   return fresh;
 }
@@ -776,8 +776,8 @@ uint8_t Pet::claimSteps(StepDropFn dropFn) {
     }
   }
   if (top) {
-    heartUntil = millis() + HEART_MS;
-    stepToastUntil = millis() + (lastDrop != ITEM_NONE ? 6000UL : 5000UL);
+    heartUntil = deadlineIn(HEART_MS);
+    stepToastUntil = deadlineIn((lastDrop != ITEM_NONE ? 6000UL : 5000UL));
     stepToastSteps = STEP_MS[top - 1];
     stepToastItem = lastDrop;
     save();
@@ -1359,7 +1359,7 @@ void Pet::registerCare() {
               : (streak >= 7)   ? 7   : (streak >= 3)  ? 3 : 0;
   if (ms > lastMilestone) {
     lastMilestone = ms;
-    milestoneUntil = millis() + 4500;
+    milestoneUntil = deadlineIn(4500);
   }
   checkMedals();
   save();
@@ -1391,7 +1391,7 @@ void Pet::checkMedals() {
   if (gained) {
     for (uint16_t m = gained; m; m &= (m - 1)) totalMedals++;
     newMedal = gained;
-    medalUntil = millis() + 4000;
+    medalUntil = deadlineIn(4000);
     if (!sleeping) sfxPlay(SFX_MEDAL);
     save();
   }
@@ -1824,7 +1824,7 @@ void Pet::startFarewell() {
   if (isEgg() || ceremony != CER_NONE) return;
   lastEnd = CER_FAREWELL;
   ceremony = CER_FAREWELL;
-  ceremonyUntil = millis() + CEREMONY_MS;
+  ceremonyUntil = deadlineIn(CEREMONY_MS);
   heartUntil = ceremonyUntil;  // corazones durante toda la despedida
   sfxPlay(SFX_BYE);
   save();
@@ -1834,7 +1834,7 @@ void Pet::startRunaway() {
   if (isEgg() || ceremony != CER_NONE) return;
   lastEnd = CER_RUNAWAY;
   ceremony = CER_RUNAWAY;
-  ceremonyUntil = millis() + CEREMONY_MS;
+  ceremonyUntil = deadlineIn(CEREMONY_MS);
   sfxPlay(SFX_BYE);
   save();
 }
@@ -1843,7 +1843,7 @@ void Pet::release() {
   if (isEgg() || ceremony != CER_NONE) return;
   lastEnd = CER_RELEASE;
   ceremony = CER_RELEASE;
-  ceremonyUntil = millis() + CEREMONY_MS;
+  ceremonyUntil = deadlineIn(CEREMONY_MS);
   heartUntil = ceremonyUntil;
   sfxPlay(SFX_BYE);
   save();
@@ -1944,7 +1944,7 @@ void Pet::applyEvolution(int16_t next) {
   registerSpecies(speciesId);
   checkLearnGates();   // the new form may gate a move at this very level
   sfxPlay(SFX_EVOLVE);
-  evolveUntil = millis() + EVOLVE_ANIM_MS;
+  evolveUntil = deadlineIn(EVOLVE_ANIM_MS);
   save();
 }
 
@@ -1958,13 +1958,13 @@ void Pet::feedBerry(uint8_t color) {
   if (lovesBerry(color)) {
     fullness = clamp100(fullness + 35);
     joy = clamp100(joy + 10);
-    heartUntil = millis() + HEART_MS;  // "le encanta!"
+    heartUntil = deadlineIn(HEART_MS);  // "le encanta!"
     berryKnown = true;                 // descubierto: se muestra en la ficha
     addBond(2);
   } else {
     fullness = clamp100(fullness + 25);
   }
-  eatUntil = millis() + EAT_ANIM_MS;
+  eatUntil = deadlineIn(EAT_ANIM_MS);
   registerCare();
   save();
 }
@@ -1975,7 +1975,7 @@ void Pet::feedCandy() {
   fullness = clamp100(fullness + 10);
   joy = clamp100(joy + 12);
   weight = clamp100(weight + 12);  // las chuches pasan factura
-  eatUntil = millis() + EAT_ANIM_MS;
+  eatUntil = deadlineIn(EAT_ANIM_MS);
   registerCare();
   save();
 }
@@ -1998,7 +1998,7 @@ uint8_t Pet::playResult(uint8_t score) {
   fullness = dropTo(fullness, 5, 5);
   int burn = (int)weight - score * 2;  // el ejercicio quema peso
   weight = burn > 0 ? burn : 0;
-  if (score >= 5) heartUntil = millis() + HEART_MS;
+  if (score >= 5) heartUntil = deadlineIn(HEART_MS);
   if (score > gameHi) gameHi = score;  // nuevo record
   // Training bonds, and it scales with the session: a token effort is worth the
   // base, a full one is worth more. The daily cap in addBond() still stops it
@@ -2070,7 +2070,7 @@ uint8_t Pet::trainStrength(uint16_t hits) {
   int burn = (int)weight - hits / 3;  // tambien quema peso
   weight = burn > 0 ? burn : 0;
   joy = clamp100(joy + 6);
-  if (hits >= 20) heartUntil = millis() + HEART_MS;
+  if (hits >= 20) heartUntil = deadlineIn(HEART_MS);
   if (hits > strHi) strHi = hits;   // record de golpes
   // Training bonds, and it scales with the session: a token effort is worth the
   // base, a full one is worth more. The daily cap in addBond() still stops it
@@ -2099,7 +2099,7 @@ uint8_t Pet::playQuiz(uint16_t best) {
   // is too worn out for the others.
   energy = dropTo(energy, 4, 5);
   fullness = dropTo(fullness, 2, 5);
-  if (best >= 4) heartUntil = millis() + HEART_MS;
+  if (best >= 4) heartUntil = deadlineIn(HEART_MS);
   if (best > quizHi) quizHi = best;
   addBond((uint8_t)(2 + best / 3));
   registerCare();
@@ -2113,7 +2113,7 @@ void Pet::play() {
   joy = clamp100(joy + 25);
   energy = clamp100(energy - 10);
   fullness = clamp100(fullness - 5);
-  heartUntil = millis() + HEART_MS;
+  heartUntil = deadlineIn(HEART_MS);
   addBond(2);
   registerCare();
   save();
@@ -2194,7 +2194,7 @@ void Pet::affection(uint8_t joyGain, uint32_t heartMs, uint8_t bondGain) {
   if (ceremony != CER_NONE) return;
   if (isEgg() || sleeping) return;
   joy = clamp100(joy + joyGain);
-  heartUntil = millis() + heartMs;
+  heartUntil = deadlineIn(heartMs);
   const uint8_t oldBond = bond, oldCount = bondToday;
   const uint32_t oldDay = bondDay;
   addBond(bondGain);

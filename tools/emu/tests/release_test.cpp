@@ -40,7 +40,7 @@ extern bool gNvsLow;
 extern uint8_t movePickParty, movePickSlot, movePickPage;
 uint8_t uiCurrentScreen();
 extern const char *const SCREEN_NAME[];
-extern uint32_t confirmUntil;
+extern uint64_t confirmUntil;
 extern uint8_t dimStage;
 extern bool holdFired;
 extern Pet pet;
