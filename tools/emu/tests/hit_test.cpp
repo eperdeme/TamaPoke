@@ -33,6 +33,7 @@ extern uint8_t btlMenu;
 extern Combatant btlYou;
 void startBattle(int16_t dex, uint8_t lvl);
 int btlCellIndexAt(int16_t x, int16_t y);
+void btlCellDrawRect(int i, int *x, int *y, int *w, int *h);
 void partyButtonRects(int *boxTop, int *boxBot, int *closeTop, int *closeBot);
 void uiButtonHeights(int *out, int max, int *n);
 void uiRowHeights(int *out, int max, int *n);
@@ -667,6 +668,60 @@ int main(){
       }
       ck(pinholes == 0, "care status arcs render solid with zero interior pinholes");
     }
+  }
+
+  // Uniform typography & left-edge alignment on the 2x2 Battle Moves grid (#24):
+  // short (EMBER), medium (CRUNCH), 11-char (DRAGON CLAW) and 12-char (FLAMETHROWER)
+  // moves must all render at the exact same Fredoka tier, with antialiased edges
+  // and identical left clearance (no border collision, no +20px right shift).
+  {
+    extern Arduino_Canvas *gfx;
+    extern uint8_t btlMsgCount;
+    setLang(LANG_EN);
+    pet.dbgHatchAs(6, false);
+    startBattle(71, 29);
+    btlMsgCount = 0;
+    btlMenu = 1;
+    btlYou.moves[0] = MV_EMBER;
+    btlYou.moves[1] = MV_CRUNCH;
+    btlYou.moves[2] = MV_DRAGON_CLAW;
+    btlYou.moves[3] = MV_FLAMETHROWER;
+    render();
+
+    const uint16_t *fb = gfx->buffer();
+    int minH = 999, maxH = 0;
+    int badClear = 0, badMargin = 0, noAA = 0;
+    for (int i = 0; i < 4; i++) {
+      int cx, cy, cw, ch;
+      btlCellDrawRect(i, &cx, &cy, &cw, &ch);
+      for (int y = cy + 7; y <= cy + 25; y++) {
+        for (int x = cx + 3; x <= cx + 7; x++) {
+          if (fb[y * 466 + x] != UI_BG_DAY) badClear++;
+        }
+      }
+      int leftX = 999, topY = 999, botY = -1, aa = 0;
+      for (int y = cy + 7; y <= cy + 25; y++) {
+        for (int x = cx + 8; x <= cx + cw - 10; x++) {
+          uint16_t p = fb[y * 466 + x];
+          if (p == UI_BG_DAY) continue;
+          if (x < leftX) leftX = x;
+          if (y < topY) topY = y;
+          if (y > botY) botY = y;
+          if (p != UI_INK) aa++;
+        }
+      }
+      int h = (botY >= topY) ? (botY - topY + 1) : 0;
+      if (leftX < cx + 9 || leftX > cx + 13) badMargin++;
+      if (aa == 0) noAA++;
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+    ck(badClear == 0, "battle move titles keep left border clearance on all 4 cells");
+    ck(badMargin == 0, "battle move titles share a uniform left margin across lengths 5..12");
+    ck(noAA == 0, "all 4 battle move titles render with antialiased Fredoka pixels");
+    ck(minH >= 9 && (maxH - minH) <= 2,
+       "all 4 battle move titles share a uniform pixel height (no 7px vs 22px cliff)");
+    battleOpen = false;
   }
 done:
 
