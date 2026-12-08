@@ -576,8 +576,8 @@ static const DexEntry DEX_TBL[DEX_COUNT + 1] = {
   { "REGIGIGAS", 0, 0, R_LEGENDARIO, 0x8C4D, 110, 160, 110, 100, 80, 110, 0, T_NORMAL, T_NONE },  // 486 normal
   { "GIRATINA", 0, 0, R_LEGENDARIO, 0x6AD3, 150, 100, 120, 90, 100, 120, 0, T_GHOST, T_DRAGON },  // 487 ghost/dragon
   { "CRESSELIA", 0, 0, R_LEGENDARIO, 0xD28F, 120, 70, 110, 85, 75, 120, 0, T_PSYCHIC, T_NONE },  // 488 psychic
-  { "PHIONE", 490, 30, R_LEGENDARIO, 0x4C98, 80, 80, 80, 80, 80, 80, 1, T_WATER, T_NONE },  // 489 water
-  { "MANAPHY", 0, 0, R_EVO, 0x4C98, 100, 100, 100, 100, 100, 100, 1, T_WATER, T_NONE },  // 490 water
+  { "PHIONE", 0, 0, R_LEGENDARIO, 0x4C98, 80, 80, 80, 80, 80, 80, 1, T_WATER, T_NONE },  // 489 water
+  { "MANAPHY", 0, 0, R_LEGENDARIO, 0x4C98, 100, 100, 100, 100, 100, 100, 1, T_WATER, T_NONE },  // 490 water
   { "DARKRAI", 0, 0, R_LEGENDARIO, 0x5A47, 70, 90, 90, 125, 135, 90, 2, T_DARK, T_NONE },  // 491 dark
   { "SHAYMIN", 0, 0, R_LEGENDARIO, 0x3C49, 100, 100, 100, 100, 100, 100, 2, T_GRASS, T_NONE },  // 492 grass
   { "ARCEUS", 0, 0, R_LEGENDARIO, 0x8C4D, 120, 120, 120, 120, 120, 120, 0, T_NORMAL, T_NONE },  // 493 normal
@@ -895,8 +895,8 @@ static const DexEntry DEX_TBL[DEX_COUNT + 1] = {
   { "STAKATAKA", 0, 0, R_RARO, 0x9407, 61, 131, 211, 13, 53, 101, 4, T_ROCK, T_STEEL },  // 805 rock/steel
   { "BLACEPHALON", 0, 0, R_RARO, 0xEA87, 53, 127, 53, 107, 151, 79, 3, T_FIRE, T_GHOST },  // 806 fire/ghost
   { "ZERAORA", 0, 0, R_LEGENDARIO, 0xBCA1, 88, 112, 75, 143, 102, 80, 0, T_ELECTRIC, T_NONE },  // 807 electric
-  { "MELTAN", 0, 0, R_LEGENDARIO, 0x6BF1, 46, 65, 65, 34, 55, 35, 4, T_STEEL, T_NONE },  // 808 steel
-  { "MELMETAL", 0, 0, R_LEGENDARIO, 0x6BF1, 135, 143, 143, 34, 80, 65, 4, T_STEEL, T_NONE },  // 809 steel
+  { "MELTAN", 809, 30, R_LEGENDARIO, 0x6BF1, 46, 65, 65, 34, 55, 35, 4, T_STEEL, T_NONE },  // 808 steel
+  { "MELMETAL", 0, 0, R_EVO, 0x6BF1, 135, 143, 143, 34, 80, 65, 4, T_STEEL, T_NONE },  // 809 steel
   { "GROOKEY", 811, 16, R_RARO, 0x3C49, 50, 65, 50, 65, 40, 40, 2, T_GRASS, T_NONE },  // 810 grass
   { "THWACKEY", 812, 35, R_EVO, 0x3C49, 70, 85, 70, 80, 55, 60, 2, T_GRASS, T_NONE },  // 811 grass
   { "RILLABOOM", 0, 0, R_EVO, 0x3C49, 100, 125, 90, 85, 60, 70, 2, T_GRASS, T_NONE },  // 812 grass

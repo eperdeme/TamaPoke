@@ -493,6 +493,7 @@ bool evoPickRowRect(uint8_t row, int *x, int *y, int *w, int *h);
 // ~4000 lines above where they are defined. The emulator generates a proto.h and
 // would compile it either way; arduino-cli would not, and that has shipped once.
 void uiConfirmRects(int *b1Top, int *b1Bot, int *b2Top, int *b2Bot);
+void uiFarewellBtnRect(int *x, int *y, int *w, int *h);
 void renderParty();
 void renderBox();
 void renderMedals();
@@ -2413,6 +2414,14 @@ void onSwipeV(int dir) {
   }
   if (cardOpen) { if (back) cardOpen = false; return; }
 
+  if (choiceKind) {
+    if (back) {
+      if (choiceKind == 2) pet.declineFarewell();
+      choiceKind = 0;
+    }
+    return;
+  }
+
   // The pet tile itself. UP is its detail sheet; DOWN is already home.
   if (!back && !pet.isEgg() && !confirmUntil && !feedMenuUntil) {
     cardOpen = true;
@@ -3180,7 +3189,7 @@ void onTap(int16_t x, int16_t y) {
       // b2 is simply "no": nothing to decline, the row is always there
     } else if (choiceKind == 2) {          // despedida
       if (b1) pet.startFarewell();
-      else if (b2) pet.declineFarewell();
+      else pet.declineFarewell();
     }
     choiceKind = 0;
     return;
@@ -5463,8 +5472,12 @@ void render() {
 
   // dialogo de decision (evolucionar/mantener, despedirse/quedaros)
   if (choiceKind) {
-    if (!deadlinePending(choiceUntil)) choiceKind = 0;
-    else drawChoiceDialog();
+    if (!deadlinePending(choiceUntil)) {
+      if (choiceKind == 2) pet.declineFarewell();
+      choiceKind = 0;
+    } else {
+      drawChoiceDialog();
+    }
   }
 
   // "<name> joined the party!" after a farewell or release
@@ -10777,6 +10790,10 @@ void drawEvolveButton() {
   const char *t = T(S_EVO_TAP);
   gfx->setCursor(CX - (int)strlen(t) * 9, y + h / 2 - 11);
   gfx->print(t);
+}
+
+void uiFarewellBtnRect(int *x, int *y, int *w, int *h) {
+  *x = FAR_BTN_X; *y = FAR_BTN_Y; *w = FAR_BTN_W; *h = FAR_BTN_H;
 }
 
 // boton-CTA dorado de despedida: "<nombre> quiere decirte algo..."

@@ -56,8 +56,12 @@ Huge thanks to that whole community for an enormous amount of work.
 | 5x7 bitmap font in `tools/emu/font.cpp` | [Adafruit_GFX](https://github.com/adafruit/Adafruit-GFX-Library) © 2012 Adafruit Industries, BSD licence |
 
 TamaPoke's own code (firmware and tools) is original work by Quique Tortosa and
-the contributors to this fork, MIT licensed. It contains no decompiled or
-extracted game code.
+the contributors to this fork, MIT licensed — with community fixes adapted under
+the MIT licence from [crenberries428/TamaPoke](https://github.com/crenberries428/TamaPoke)
+(LAN battle `LM_PING` keepalive) and [JacobDevine/TamaPoke](https://github.com/JacobDevine/TamaPoke)
+(64-bit `millis()` deadlines, Phione/Manaphy & Meltan/Melmetal Pokédex entries,
+farewell dialog dismissal, and Linux test-runner core detection). It contains no
+decompiled or extracted game code.
 
 ## Player avatars
 
