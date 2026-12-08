@@ -852,6 +852,87 @@ int main(){
     levelSpeedSet(60); farewellLevelSet(73); eggPreferNewSet(true); stepCounterSet(true);
   }
 
+  // --- Farewell dialog: tapping outside, timing out, or swiping down snoozes
+  {
+    extern uint8_t choiceKind;
+    extern bool cardOpen;
+    void onTap(int16_t x, int16_t y);
+    void onSwipeV(int dir);
+    uint8_t uiCurrentScreen();
+    extern const char *const SCREEN_NAME[];
+    void uiConfirmRects(int *b1Top, int *b1Bot, int *b2Top, int *b2Bot);
+    void uiFarewellBtnRect(int *x, int *y, int *w, int *h);
+
+    uint32_t baseAge = FAREWELL_AGE_MIN + 60;
+    auto setupFarewellReady = [&]() {
+      if (pet.ageMinutes + 1440 > baseAge) baseAge = pet.ageMinutes + 1440;
+      pet.dbgHatchAs(6, false);
+      pet.ageMinutes = baseAge;
+      pet.farewellDone = false;
+      pet.sleeping = false;
+      pet.ceremony = CER_NONE;
+      pet.fullness = pet.joy = pet.energy = pet.hygiene = 100;
+      while (pet.hasLearnOffer()) pet.declineLearn();
+      choiceKind = 0;
+      cardOpen = false;
+      render();
+    };
+
+    setupFarewellReady();
+    ck(!strcmp(SCREEN_NAME[uiCurrentScreen()], "main"), "main screen active before farewell test");
+    int fx, fy, fw, fh, c1t, c1b, c2t, c2b;
+    uiFarewellBtnRect(&fx, &fy, &fw, &fh);
+    uiConfirmRects(&c1t, &c1b, &c2t, &c2b);
+    const int fcx = fx + fw / 2, fcy = fy + fh / 2;
+
+    // Case A: outside tap snoozes farewell for 1 day (1440 min)
+    onTap(fcx, fcy);
+    ck(choiceKind == 2, "tapping farewell CTA opens choice dialog");
+    onTap(233, 120);
+    ck(choiceKind == 0 && pet.ceremony == CER_NONE && !pet.wantFarewellButton(),
+       "tapping outside farewell dialog closes it and snoozes the CTA");
+    pet.ageMinutes += 1440;
+    ck(pet.wantFarewellButton(), "and re-offers farewell after one day");
+
+    // Case B: 12 s timeout snoozes farewell instead of leaving the gold CTA up
+    setupFarewellReady();
+    onTap(fcx, fcy);
+    ck(choiceKind == 2, "farewell dialog reopened for timeout check");
+    emuAdvanceMs(13000);
+    render();
+    ck(choiceKind == 0 && pet.ceremony == CER_NONE && !pet.wantFarewellButton(),
+       "farewell dialog timeout closes dialog and snoozes farewell");
+    pet.ageMinutes += 1439;
+    ck(!pet.wantFarewellButton(), "still snoozed at 1439 minutes");
+    pet.ageMinutes += 1;
+    ck(pet.wantFarewellButton(), "and re-offered at 1440 minutes (one day)");
+
+    // Case C: swipe-up stays locked while modal open; swipe-down dismisses & snoozes
+    setupFarewellReady();
+    onTap(fcx, fcy);
+    onSwipeV(-1);
+    ck(choiceKind == 2 && !cardOpen,
+       "swipe-up does not open detail card while farewell dialog is open");
+    onSwipeV(1);
+    ck(choiceKind == 0 && !pet.wantFarewellButton(),
+       "swipe-down dismisses farewell dialog and snoozes the CTA");
+
+    // Case D: explicit Stay together (b2) and Say goodbye (b1) still work
+    setupFarewellReady();
+    onTap(fcx, fcy);
+    onTap(233, (c2t + c2b) / 2);
+    ck(choiceKind == 0 && pet.ceremony == CER_NONE && !pet.wantFarewellButton(),
+       "tapping Stay together dismisses and snoozes farewell");
+
+    setupFarewellReady();
+    onTap(fcx, fcy);
+    onTap(233, (c1t + c1b) / 2);
+    ck(choiceKind == 0 && pet.ceremony == CER_FAREWELL,
+       "tapping Say goodbye starts the farewell ceremony");
+    emuAdvanceMs(CEREMONY_MS + 1000);
+    pet.update(millis());
+  }
+
   printf("%s\n", bad?"FAILURES":"all good");
   return bad?1:0;
 }

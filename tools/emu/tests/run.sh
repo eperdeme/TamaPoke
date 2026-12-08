@@ -121,21 +121,29 @@ needs_host() { case "$1" in sprite_test) return 0;; *) return 1;; esac; }
 # SensorLib that reproduce failed I2C register reads (tools/emu/pmu/)
 needs_pmu() { case "$1" in pmu_test) return 0;; *) return 1;; esac; }
 
-cpu_count=2
-if command -v sysctl >/dev/null; then
-  cpu_count="$(sysctl -n hw.ncpu 2>/dev/null || echo 2)"
-elif command -v getconf >/dev/null; then
-  cpu_count="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
-fi
+cpu_count="$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
 case "$cpu_count" in ''|*[!0-9]*) cpu_count=2;; esac
 test_jobs="${TAMA_TEST_JOBS:-$cpu_count}"
 case "$test_jobs" in ''|*[!0-9]*|0) echo "TAMA_TEST_JOBS must be a positive integer" >&2; exit 1;; esac
 
+mut_pid=""
+OUT_MUT="$OUT/mutations.log"
+if [ -z "$FILTER" ] && [ "$test_jobs" -gt 2 ]; then
+  (
+    bounded 600 --require 'PASS mandatory original-defect mutations complete: 2' \
+        --require 'PASS mandatory capture placement mutation complete' -- node "$HERE/mutations.mjs"
+  ) >"$OUT_MUT" 2>&1 &
+  mut_pid=$!
+fi
+
 # Bash 3 on macOS has no `wait -n`, so throttle on running jobs, not counting the firmware build.
 throttle() {
-  while (( $(jobs -rp | grep -vx "${fw_pid:-0}" | wc -l) >= test_jobs )); do
+  while (( $(jobs -rp | grep -vx "${fw_pid:-0}" | grep -vx "${mut_pid:-0}" | wc -l) >= test_jobs )); do
     for running in $(jobs -rp); do
-      if [ "$running" != "$fw_pid" ]; then wait "$running" || true; break; fi
+      if [ "$running" != "$fw_pid" ] && [ "$running" != "$mut_pid" ]; then
+        wait "$running" || true
+        break
+      fi
     done
   done
 }
@@ -285,7 +293,14 @@ if [ -z "$FILTER" ]; then
     fi
   fi
   echo "=== original-defect end-to-end mutations"
-  if ! bounded 600 --require 'PASS mandatory original-defect mutations complete: 2' \
+  if [ -n "$mut_pid" ]; then
+    if ! wait "$mut_pid"; then
+      cat "$OUT_MUT"
+      mutation_ok=0
+    else
+      cat "$OUT_MUT"
+    fi
+  elif ! bounded 600 --require 'PASS mandatory original-defect mutations complete: 2' \
       --require 'PASS mandatory capture placement mutation complete' -- node "$HERE/mutations.mjs"; then
     mutation_ok=0
   fi

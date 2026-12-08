@@ -214,6 +214,31 @@ int main(){
     ck(A.theirsN==hadA && B.theirsN==hadB, "with the squads still in hand");
   }
 
+  // --- idle players stay connected across slow turn choices ----------------
+  {
+    seen=dropped=0; dropEvery=3; dupEvery=0; deaf=false;
+    pair(true,false);
+    run(3000);
+    ck(A.ready() && B.ready(), "idle keepalive test pairs over a lossy link");
+    run(LINK_BATTLE_TIMEOUT_MS * 5, 500);
+    ck(A.state==LINK_READY && B.state==LINK_READY,
+       "idle peers stay LINK_READY past 5x battle timeout before Turn 0");
+    B.sendAct(1);
+    run(1200);
+    LinkResult r0{}; r0.hostHp=90; r0.guestHp=85;
+    A.sendResult((const uint8_t*)&r0, sizeof(r0));
+    run(1200);
+    ck(B.resultNew, "Turn 0 result arrives and clears guest retransmit state");
+    B.resultNew = false;
+    run(LINK_BATTLE_TIMEOUT_MS * 5, 500);
+    ck(A.state==LINK_READY && B.state==LINK_READY,
+       "idle peers stay LINK_READY past 5x battle timeout after Turn 0 result");
+    B.sendAct(2);
+    run(1200);
+    ck(A.pendingAct == 2, "and subsequent Turn 1 action still reaches the host");
+    dropEvery=0;
+  }
+
   printf("%s\n", bad?"FAILURES":"all good");
   return bad?1:0;
 }

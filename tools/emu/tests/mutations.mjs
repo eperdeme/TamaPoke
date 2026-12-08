@@ -1,4 +1,5 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -109,8 +110,7 @@ const mutations = [
 async function main() {
   const captureOnly = process.argv.length === 3 && process.argv[2] === '--capture';
   assert(process.argv.length === 2 || captureOnly, 'usage: node tools/emu/tests/mutations.mjs [--capture]');
-  const directory = join(root, `.tamapoke-mutations-${process.pid}`);
-  await mkdir(directory);
+  const directory = await mkdtemp(join(tmpdir(), 'tamapoke-mutations-'));
   try {
     for (const file of await readdir(root))
       if (/\.(cpp|h)$/.test(file) || file === 'TamaPoke.ino') await cp(join(root, file), join(directory, file));

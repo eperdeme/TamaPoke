@@ -242,6 +242,8 @@ void Link::tick(uint32_t now) {
     sendSquad(*this, resendSeq);
   } else if (txLive) {
     rawSend(*this, tx, txN);
+  } else if (state == LINK_READY || state == LINK_WAITING) {
+    put(*this, LM_PING, nullptr, 0);
   }
 }
 
@@ -352,6 +354,8 @@ void Link::onPacket(const uint8_t *buf, uint8_t len) {
       if (!theirsN || !mineN) return;
       rearm();
       return;
+    case LM_PING:
+      return;                          // sawRx already stamped proof of life
     default:
       return;                          // unknown type: ignore, do not desync
   }

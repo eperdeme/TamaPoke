@@ -217,6 +217,20 @@ int main(){
        "all branching targets are valid, unique, evolution-only and reachable");
   }
 
+  // --- Mythical evolution exceptions (Phione/Manaphy, Meltan -> Melmetal)
+  {
+    ck(DEX_TBL[489].evolvesTo == 0 && DEX_TBL[489].evolveLevel == 0 &&
+       DEX_TBL[489].rarity == R_LEGENDARIO,
+       "PHIONE does not evolve into MANAPHY");
+    ck(DEX_TBL[490].evolvesTo == 0 && DEX_TBL[490].rarity == R_LEGENDARIO,
+       "MANAPHY is a hatchable/catchable legendary rather than stranded in R_EVO");
+    ck(DEX_TBL[808].evolvesTo == 809 && DEX_TBL[808].evolveLevel == 30 &&
+       DEX_TBL[808].rarity == R_LEGENDARIO,
+       "MELTAN evolves into MELMETAL at level 30");
+    ck(DEX_TBL[809].evolvesTo == 0 && DEX_TBL[809].rarity == R_EVO,
+       "MELMETAL is evolution-only");
+  }
+
   printf("%s\n", bad?"FAILURES":"all good");
   return bad?1:0;
 }
