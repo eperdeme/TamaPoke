@@ -1,0 +1,1995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TamaPoke UI/UX Options Demo (466×466 Round AMOLED)</title>
+<style>
+  :root {
+    --bg: #0f131b;
+    --panel: #181f2c;
+    --panel2: #212a3b;
+    --border: #2f3b52;
+    --text: #eef3fb;
+    --muted: #9aa7bd;
+    --accent: #ffcb05;
+    --red: #ef4444;
+    --blue: #38bdf8;
+    --green: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 20px 28px;
+    background: radial-gradient(circle at 20% 0%, #1c2436 0%, var(--bg) 60%);
+    color: var(--text);
+    font-family: 'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'Segoe UI', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+  }
+  .wrap {
+    max-width: 1220px;
+    margin: 0 auto;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  h1 {
+    font-size: 22px;
+    margin: 0;
+    letter-spacing: 0.2px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 203, 5, 0.16);
+    color: var(--accent);
+    border: 1px solid rgba(255, 203, 5, 0.4);
+    font-weight: 600;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 4px 0 0;
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  button {
+    font-family: inherit;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  button:hover { background: var(--panel2); }
+  button:active { transform: scale(0.97); }
+  button.active {
+    background: linear-gradient(135deg, #2b3a55, #1f2b40);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  button.primary {
+    background: #f59e0b;
+    color: #111827;
+    border-color: #fbbf24;
+  }
+  button.primary:hover { background: #fbbf24; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 16px;
+  }
+  .spacer { flex: 1; }
+  .scrubber {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  input[type="range"] {
+    width: 170px;
+    accent-color: var(--accent);
+  }
+  .stage-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .stage-layout { grid-template-columns: 1fr; }
+  }
+  .canvas-card {
+    background: #0b0e14;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  canvas#stage {
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    touch-action: none;
+    user-select: none;
+    cursor: pointer;
+  }
+  .swipe-pad {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    align-items: center;
+  }
+  .swipe-pad span {
+    font-size: 12px;
+    color: var(--muted);
+    margin-right: 4px;
+  }
+  .info-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .info-card h2 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    color: var(--accent);
+  }
+  .info-card h3 {
+    margin: 14px 0 6px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--blue);
+  }
+  .info-card ul {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .info-card li { margin-bottom: 5px; }
+  .pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: #dbe6f7;
+  }
+  .export-log {
+    margin-top: 12px;
+    padding: 10px 14px;
+    background: #0a0d13;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    color: #93c5fd;
+    white-space: pre-wrap;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>TamaPoke UI/UX Options Prototype <span class="badge">466×466 Round AMOLED · Issue #48</span></h1>
+      <p class="sub">Watch the animated choreography or switch to Interactive Mode and drag/tap directly on the Pokéball screen.</p>
+    </div>
+    <div id="modeButtons" style="display:flex;gap:8px;">
+      <button id="btnModeMovie" class="active">▶ Auto-Play Movie</button>
+      <button id="btnModeTry">👆 Interactive Try-It</button>
+      <button id="btnRecord" title="Record current option as WebM video">⬇ Export WebM</button>
+    </div>
+  </header>
+
+  <div class="tabs" id="optionTabs">
+    <button data-view="compare">2×2 Compare All</button>
+    <button data-view="wearos" class="active">Option 1: Wear OS Hub ★</button>
+    <button data-view="watchos">Option 2: watchOS Stack + Grid</button>
+    <button data-view="radial">Option 3: Pokéball Radial Wheel</button>
+    <button data-view="evolution">Option 4: Focused Evolution</button>
+  </div>
+
+  <div class="toolbar" id="movieBar">
+    <button id="btnPlayPause" class="primary">❚❚ Pause</button>
+    <button id="btnRestart">↺ Restart</button>
+    <div class="scrubber">
+      <span>Timeline</span>
+      <input type="range" id="timeSlider" min="0" max="1200" value="0">
+      <span id="timeLabel">0.0s / 12.0s</span>
+    </div>
+    <div class="spacer"></div>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <span style="font-size:12px;color:var(--muted);">Speed:</span>
+      <button class="spd" data-spd="0.5">0.5×</button>
+      <button class="spd active" data-spd="1">1×</button>
+      <button class="spd" data-spd="1.5">1.5×</button>
+    </div>
+  </div>
+
+  <div class="stage-layout">
+    <div class="canvas-card">
+      <canvas id="stage" width="520" height="580"></canvas>
+      <div class="swipe-pad" id="tryHelpers" style="display:none;">
+        <span>Desktop gesture helpers:</span>
+        <button data-gest="left">← Swipe Left</button>
+        <button data-gest="right">Swipe Right →</button>
+        <button data-gest="up">↑ Swipe Up</button>
+        <button data-gest="down">↓ Swipe Down (Back)</button>
+        <button data-gest="reset">🏠 Home</button>
+      </div>
+    </div>
+
+    <aside class="info-card" id="infoPanel"></aside>
+  </div>
+
+  <pre class="export-log" id="exportLog"></pre>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const ROUND_FONT = "'Fredoka', 'Nunito', 'Quicksand', ui-rounded, 'Segoe UI', system-ui, -apple-system, sans-serif";
+  const DURATION = 12.0; // seconds per full walkthrough loop
+
+  const OPTION_META = {
+    wearos: {
+      title: 'Option 1: Wear OS Hub & Launcher ★',
+      summary: 'Shrinks the horizontal strip from 7 stops to 3 (Team · Pet · World Hub), adds a Wear OS scrolling pill launcher (Swipe Up) and Quick Settings shade (Swipe Down).',
+      gestures: [
+        'Swipe Left / Right: 3-stop carousel (Team ↔ Pet ↔ World Hub)',
+        'World Hub (2×2): Wild / Town / Arena / Deep Den',
+        'Swipe Up on Home: Scrolling Pill Launcher (4 large rows + curved scrollbar)',
+        'Swipe Down on Home: Quick Panel (Bright, Sound, Juke, Steps)',
+        'Swipe Down anywhere else: Back'
+      ],
+      pros: [
+        '1 swipe + 1 tap to Town, Expeditions, or Tower',
+        'Biggest, boldest readable rows on a 1.75" screen',
+        'Infinitely scalable without bezel clipping'
+      ],
+      tags: ['Recommended', '3 Tiles', 'Scrolling Launcher', 'Quick Shade']
+    },
+    watchos: {
+      title: 'Option 2: watchOS Smart Stack + Bubble Grid',
+      summary: 'Treats Home as a Watch Face with live corner complications, Swipe Up for a Smart Stack (live Expedition & Pet cards), and a bottom pill for an Apple Watch Bubble Grid / List.',
+      gestures: [
+        'Corner Complications: 1-tap Steps & Live Expedition status',
+        'Swipe Up on Home: Smart Stack (Live Activity, Pet Stats, Goals, Quick Trio)',
+        'Tap Bottom Pill (•••): Bubble App Grid with working GRID / LIST toggle',
+        'Swipe Down on Home: Control Center; Swipe Down elsewhere: Back'
+      ],
+      pros: [
+        'Live timers (Expeditions, Egg hatch) auto-surface at top of Stack',
+        'Playful Pokéball Watch Face feel with zero horizontal swipe clutter',
+        'List mode keeps text super legible when needed'
+      ],
+      tags: ['Watch Face', 'Smart Stack', 'Bubble Grid + List', 'Live Cards']
+    },
+    radial: {
+      title: 'Option 3: Pokéball Radial Wheel (One UI Dial)',
+      summary: 'Leans 100% into the 466×466 round geometry. Tap the header or Swipe Down on Home for a 6-node perimeter ring whose active title sits huge in the widest center band.',
+      gestures: [
+        'Tap Header / Swipe Down on Home: Radial Ring Launcher',
+        'Tap any rim node (or drag rim): Focus hub in giant center circle',
+        'Tap Center OPEN: Opens 4-quadrant circular sub-hub (e.g. Town)',
+        'Swipe Up on Home: Pet Card; Swipe Down: Back'
+      ],
+      pros: [
+        'Every hub is equidistant (2 taps max from Home)',
+        'Zero horizontal swipe vs. rim-scroll collisions',
+        'Unmistakably built for a round Pokéball device'
+      ],
+      tags: ['Circular Native', 'Giant Center Label', '4-Quadrant Hubs']
+    },
+    evolution: {
+      title: 'Option 4: Focused Evolution (5-Tile + Scrollable Menu)',
+      summary: 'Minimal disruption to existing TamaPoke muscle memory: collapses 7 tiles to 5 (Trainer · Party · Pet · Explore Hub · Battle Hub) and makes Explore + Menu vertically scrollable.',
+      gestures: [
+        'Swipe Left / Right: 5 peer tiles (Trainer · Party · Pet · Explore · Battle)',
+        'Explore Hub: Scrollable vertical cards (Wild, Town, Expeditions, Deep Den)',
+        'Tap Header on Home: Upgraded Scrollable Pill Menu (replaces 7-row box)',
+        'Swipe Up on Home: Pet Card (unchanged); Swipe Down: Back'
+      ],
+      pros: [
+        'Smallest code change to TamaPoke.ino',
+        'Preserves existing Pet Card & tile mental model',
+        'Unlocks Town/Expeditions/Tower inside Explore & Battle hubs'
+      ],
+      tags: ['Lowest Diff', '5 Tiles', 'Scrollable Explore', 'Familiar']
+    },
+    compare: {
+      title: '2×2 Side-by-Side Comparison',
+      summary: 'Watch all four UI/UX concepts side by side at the same time to compare glanceability, swipe friction, and how #48 features (Town, Expeditions, Battle Tower, Deep Den) fit.',
+      gestures: [
+        'Top-Left: Option 1 — Wear OS Hub & Launcher (Recommended)',
+        'Top-Right: Option 2 — watchOS Smart Stack + Bubble Grid',
+        'Bottom-Left: Option 3 — Pokéball Radial Wheel',
+        'Bottom-Right: Option 4 — Focused Evolution (5-Tile)'
+      ],
+      pros: [
+        'Click any single option tab above to test it interactively',
+        'Use Export WebM or run render_gifs.mjs to share on GitHub'
+      ],
+      tags: ['2×2 Overview', 'Synced Demos']
+    }
+  };
+
+  // ---------- Helpers ----------
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeInOut = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const easeOut = t => 1 - Math.pow(1 - t, 3);
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fillStrokeRR(ctx, x, y, w, h, r, fill, stroke, lw = 2) {
+    roundRectPath(ctx, x, y, w, h, r);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
+  }
+
+  function drawBoldText(ctx, text, x, y, size, color, align = 'center', base = 'middle') {
+    ctx.font = `700 ${size}px ${ROUND_FONT}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = base;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+
+  function drawSemiText(ctx, text, x, y, size, color, align = 'center', base = 'middle') {
+    ctx.font = `600 ${size}px ${ROUND_FONT}`;
+    ctx.textAlign = align;
+    ctx.textBaseline = base;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  }
+
+  // Cute pixel-art Pikachu sprite (16x16 grid scaled cleanly)
+  const PIKA_SPRITE = [
+    '..K..........K..',
+    '.KYK........KYK.',
+    '.KYYK......KYYK.',
+    '..KYYKKKKKKYYK..',
+    '..KYYYYYYYYYYK..',
+    '.KYYYYYYYYYYYYK.',
+    '.KYKYYKYYKYYKYK.',
+    '.KYRYYYYYYYYRYK.',
+    '..KYYYKYYKYYYK..',
+    '..KYYYYYYYYYYK..',
+    '.KYYBBYYYYBBYYK.',
+    '.KYYYYYYYYYYYYK.',
+    '..KYYYYYYYYYYK..',
+    '..KYYKYYYYKYYK..',
+    '...KK..KK..KK...',
+    '................',
+  ];
+  const PIKA_PAL = { K: '#1e1b18', Y: '#ffd43b', R: '#ef4444', B: '#d97706' };
+
+  function drawPikachu(ctx, cx, cy, scale = 5.5, t = 0) {
+    const bob = Math.sin(t * 3.6) * 4;
+    const blink = (t % 3.5) > 3.35;
+    const w = 16 * scale;
+    const ox = Math.round(cx - w / 2);
+    const oy = Math.round(cy - w / 2 + bob);
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + w * 0.48, w * 0.38, w * 0.11, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Lightning tail
+    ctx.fillStyle = '#f59e0b';
+    ctx.strokeStyle = '#1e1b18';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ox + 12 * scale, oy + 11 * scale);
+    ctx.lineTo(ox + 16 * scale, oy + 7 * scale);
+    ctx.lineTo(ox + 14.2 * scale, oy + 7 * scale);
+    ctx.lineTo(ox + 17.2 * scale, oy + 3.2 * scale);
+    ctx.lineTo(ox + 14.2 * scale, oy + 3.8 * scale);
+    ctx.lineTo(ox + 12.2 * scale, oy + 8.5 * scale);
+    ctx.lineTo(ox + 13.8 * scale, oy + 8.5 * scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    for (let r = 0; r < 16; r++) {
+      const row = PIKA_SPRITE[r];
+      for (let c = 0; c < 16; c++) {
+        let ch = row[c];
+        if (ch === '.') continue;
+        if (blink && r === 6 && (c === 3 || c === 6 || c === 9 || c === 12)) ch = 'Y';
+        ctx.fillStyle = PIKA_PAL[ch];
+        ctx.fillRect(ox + c * scale, oy + r * scale, Math.ceil(scale), Math.ceil(scale));
+      }
+    }
+  }
+
+  // Minimal crisp vector icons for buttons/cards
+  function drawIcon(ctx, kind, cx, cy, size, color = '#1e2533') {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = Math.max(2, size * 0.11);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const r = size * 0.42;
+
+    if (kind === 'food') {
+      ctx.beginPath();
+      ctx.arc(0, r * 0.1, r * 0.78, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.strokeStyle = '#1e2533';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(r * 0.35, -r * 1.05);
+      ctx.strokeStyle = '#16a34a';
+      ctx.stroke();
+    } else if (kind === 'sleep') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.8, 0.4, Math.PI * 1.65);
+      ctx.arc(r * 0.25, -r * 0.15, r * 0.6, Math.PI * 1.65, 0.4, true);
+      ctx.fillStyle = '#6366f1';
+      ctx.fill();
+    } else if (kind === 'bath') {
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.9);
+      ctx.quadraticCurveTo(r * 0.85, r * 0.1, 0, r * 0.9);
+      ctx.quadraticCurveTo(-r * 0.85, r * 0.1, 0, -r * 0.9);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+    } else if (kind === 'train' || kind === 'arena' || kind === 'gym') {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, -r * 0.8);
+      ctx.lineTo(r * 0.8, r * 0.8);
+      ctx.moveTo(r * 0.8, -r * 0.8);
+      ctx.lineTo(-r * 0.8, r * 0.8);
+      ctx.stroke();
+    } else if (kind === 'wild' || kind === 'explore') {
+      ctx.beginPath();
+      ctx.moveTo(-r, r * 0.7);
+      ctx.lineTo(-r * 0.2, -r * 0.8);
+      ctx.lineTo(r * 0.35, r * 0.15);
+      ctx.lineTo(r * 0.7, -r * 0.35);
+      ctx.lineTo(r, r * 0.7);
+      ctx.closePath();
+      ctx.fillStyle = '#22c55e';
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'town' || kind === 'mart') {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-r * 0.75, -r * 0.1, r * 1.5, r * 0.9);
+      ctx.strokeRect(-r * 0.75, -r * 0.1, r * 1.5, r * 0.9);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, -r * 0.1);
+      ctx.lineTo(0, -r * 0.9);
+      ctx.lineTo(r * 0.95, -r * 0.1);
+      ctx.closePath();
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'cafe') {
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.7, -r * 0.3, r * 1.2, r * 1.0, r * 0.25);
+      ctx.fillStyle = '#92400e';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(r * 0.65, r * 0.15, r * 0.3, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+    } else if (kind === 'park') {
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.25, r * 0.7, 0, Math.PI * 2);
+      ctx.fillStyle = '#16a34a';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, r * 0.4);
+      ctx.lineTo(0, r * 0.95);
+      ctx.stroke();
+    } else if (kind === 'center') {
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-r * 0.26, -r * 0.8, r * 0.52, r * 1.6);
+      ctx.fillRect(-r * 0.8, -r * 0.26, r * 1.6, r * 0.52);
+    } else if (kind === 'den') {
+      ctx.beginPath();
+      ctx.arc(0, r * 0.2, r * 0.85, Math.PI, 0);
+      ctx.lineTo(r * 0.85, r * 0.8);
+      ctx.lineTo(-r * 0.85, r * 0.8);
+      ctx.closePath();
+      ctx.fillStyle = '#7c3aed';
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'tower') {
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-r * 0.5, -r * 0.85, r, r * 1.7);
+      ctx.strokeRect(-r * 0.5, -r * 0.85, r, r * 1.7);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-r * 0.22, -r * 0.5, r * 0.44, r * 0.35);
+    } else if (kind === 'exped') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.45);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(r * 0.4, r * 0.2);
+      ctx.stroke();
+    } else if (kind === 'dex') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.82, Math.PI, 0);
+      ctx.fillStyle = '#ef4444';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.82, 0);
+      ctx.lineTo(r * 0.82, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'party' || kind === 'team') {
+      ctx.beginPath();
+      ctx.arc(-r * 0.42, -r * 0.15, r * 0.36, 0, Math.PI * 2);
+      ctx.arc(r * 0.42, -r * 0.15, r * 0.36, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'bag') {
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.72, -r * 0.35, r * 1.44, r * 1.15, r * 0.3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.35, r * 0.35, Math.PI, 0);
+      ctx.stroke();
+    } else if (kind === 'juke') {
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, r * 0.45, r * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.05, r * 0.45);
+      ctx.lineTo(-r * 0.05, -r * 0.7);
+      ctx.lineTo(r * 0.65, -r * 0.45);
+      ctx.stroke();
+    } else if (kind === 'settings') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58);
+        ctx.lineTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9);
+        ctx.stroke();
+      }
+    } else if (kind === 'card' || kind === 'medals') {
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.15, r * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ---------- Common TamaPoke 466x466 Primitives ----------
+  function drawMeadowBg(ctx, t) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 312);
+    sky.addColorStop(0, '#6ec6ff');
+    sky.addColorStop(1, '#cdeeff');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 466, 312);
+
+    // Drifting clouds
+    const drift = (t * 8) % 520;
+    const drawCloud = (cx, cy, s) => {
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 18 * s, 0, Math.PI * 2);
+      ctx.arc(cx + 16 * s, cy - 6 * s, 22 * s, 0, Math.PI * 2);
+      ctx.arc(cx + 34 * s, cy, 16 * s, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawCloud((drift + 40) % 520 - 40, 86, 0.95);
+    drawCloud((drift + 260) % 520 - 40, 122, 0.78);
+
+    // Distant hills
+    ctx.fillStyle = '#8ad876';
+    ctx.beginPath();
+    ctx.ellipse(120, 292, 170, 56, 0, Math.PI, 0);
+    ctx.ellipse(350, 294, 180, 62, 0, Math.PI, 0);
+    ctx.fill();
+
+    // Foreground ground
+    ctx.fillStyle = '#5eb84c';
+    ctx.fillRect(0, 286, 466, 26);
+
+    // Bottom cream card
+    ctx.fillStyle = '#fff8ee';
+    ctx.fillRect(0, 312, 466, 154);
+    ctx.fillStyle = '#e5dccb';
+    ctx.fillRect(0, 312, 466, 3);
+  }
+
+  function drawCareArcs(ctx) {
+    // 4 curved bottom-up care arcs hugging the round bezel
+    const arcs = [
+      { a0: 150, a1: 184, pct: 0.82, col: '#22c55e', lbl: 'FOOD', lx: 42, ly: 298 },
+      { a0: 192, a1: 226, pct: 0.90, col: '#f59e0b', lbl: 'JOY',  lx: 48, ly: 168 },
+      { a0: -46, a1: -12, pct: 0.76, col: '#38bdf8', lbl: 'CLEAN', lx: 416, ly: 168 },
+      { a0: -4,  a1: 30,  pct: 0.85, col: '#a855f7', lbl: 'REST',  lx: 420, ly: 298 },
+    ];
+    ctx.lineCap = 'round';
+    for (const a of arcs) {
+      const r0 = a.a0 * Math.PI / 180;
+      const r1 = a.a1 * Math.PI / 180;
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = 'rgba(30,37,51,0.16)';
+      ctx.beginPath();
+      ctx.arc(233, 233, 214, r0, r1);
+      ctx.stroke();
+
+      ctx.strokeStyle = a.col;
+      ctx.beginPath();
+      ctx.arc(233, 233, 214, r0, lerp(r0, r1, a.pct));
+      ctx.stroke();
+
+      drawBoldText(ctx, a.lbl, a.lx, a.ly, 10, '#1e2533');
+    }
+  }
+
+  function drawHomeHeader(ctx, title = 'Pikachu Lv.42', sub = 'Happy · Streak 6d') {
+    fillStrokeRR(ctx, 118, 22, 230, 50, 24, 'rgba(255,248,238,0.94)', '#1e2533', 2.5);
+    drawBoldText(ctx, title, 233, 39, 18, '#1e2533');
+    drawSemiText(ctx, sub, 233, 58, 12, '#64748b');
+  }
+
+  function drawHomeButtons(ctx, y = 326) {
+    const btns = [
+      { k: 'food', lbl: 'Feed', bg: '#fee2e2' },
+      { k: 'sleep', lbl: 'Sleep', bg: '#e0e7ff' },
+      { k: 'bath', lbl: 'Bath', bg: '#e0f2fe' },
+      { k: 'train', lbl: 'Train', bg: '#fef3c7' },
+    ];
+    const bw = 72, gap = 12, total = 4 * bw + 3 * gap;
+    const x0 = 233 - total / 2;
+    btns.forEach((b, i) => {
+      const x = x0 + i * (bw + gap);
+      fillStrokeRR(ctx, x, y, bw, 58, 14, b.bg, '#1e2533', 2);
+      drawIcon(ctx, b.k, x + bw / 2, y + 22, 24, '#1e2533');
+      drawBoldText(ctx, b.lbl, x + bw / 2, y + 46, 12, '#1e2533');
+    });
+  }
+
+  function drawRimScrollbar(ctx, ratio, thumbFrac = 0.35) {
+    const a0 = -45 * Math.PI / 180;
+    const a1 = 45 * Math.PI / 180;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.beginPath();
+    ctx.arc(233, 233, 220, a0, a1);
+    ctx.stroke();
+
+    const span = a1 - a0;
+    const thumb = span * thumbFrac;
+    const ta0 = a0 + (span - thumb) * clamp(ratio, 0, 1);
+    ctx.strokeStyle = '#ffcb05';
+    ctx.beginPath();
+    ctx.arc(233, 233, 220, ta0, ta0 + thumb);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTileDots(ctx, count, activeIdx, leftLbl, rightLbl, darkBg = false) {
+    if (leftLbl && rightLbl) {
+      drawSemiText(ctx, leftLbl, 178, 404, 12, darkBg ? '#cbd5e1' : '#475569', 'right');
+      drawSemiText(ctx, rightLbl, 288, 404, 12, darkBg ? '#cbd5e1' : '#475569', 'left');
+    }
+    for (let i = 0; i < count; i++) {
+      const x = 233 - (count - 1) * 12 + i * 24;
+      if (i === activeIdx) {
+        fillStrokeRR(ctx, x - 9, 424, 18, 7, 3.5, darkBg ? '#ffcb05' : '#1e2533', null, 0);
+      } else {
+        ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.28)' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(x, 427.5, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawSubHeader(ctx, title, sub = 'Swipe ↓ Back', dark = true) {
+    if (dark) {
+      drawBoldText(ctx, title, 233, 46, 22, '#f8fafc');
+      drawSemiText(ctx, sub, 233, 70, 12, '#94a3b8');
+    } else {
+      fillStrokeRR(ctx, 118, 22, 230, 50, 24, '#ffffff', '#1e2533', 2);
+      drawBoldText(ctx, title, 233, 39, 19, '#1e2533');
+      drawSemiText(ctx, sub, 233, 57, 12, '#64748b');
+    }
+  }
+
+  // ---------- Option State Machines ----------
+  function defaultState(opt) {
+    return {
+      opt,
+      screen: 'home',       // 'home' | 'hub' | 'town' | 'wild' | 'arena' | 'den' | 'launcher' | 'quick' | 'stack' | 'grid' | 'wheel' | 'menu' | 'party' | 'trainer'
+      tileIdx: opt === 'wearos' ? 1 : opt === 'evolution' ? 2 : 0,
+      scroll: 0,            // 0..1 vertical scroll for lists/stacks
+      gridMode: 'grid',     // watchos: 'grid' | 'list'
+      wheelSel: 1,          // radial: 0=WILD, 1=TOWN, 2=ARENA, 3=TEAM, 4=DEX, 5=SYSTEM
+      toggles: { bright: true, sound: true, juke: true, steps: true },
+      selectedTownSpot: null,
+      flashNote: '',
+      flashUntil: 0,
+    };
+  }
+
+  // Draw the specific option screen into a 466x466 coordinate space
+  function drawWatchFace(ctx, st, t) {
+    ctx.save();
+    // Circular clip for authentic 466x466 round AMOLED
+    ctx.beginPath();
+    ctx.arc(233, 233, 233, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Pure OLED black base (Wear OS / watchOS standard)
+    ctx.fillStyle = '#0b0f17';
+    ctx.fillRect(0, 0, 466, 466);
+
+    const opt = st.opt;
+    const scr = st.screen;
+
+    // 1. HOME SCREEN (PET)
+    if (scr === 'home') {
+      drawMeadowBg(ctx, t);
+      drawPikachu(ctx, 233, 226, 6.2, t);
+      if (opt === 'wearos' || opt === 'evolution') drawCareArcs(ctx);
+      if (opt === 'watchos') {
+        drawCareArcs(ctx);
+        // Corner complications
+        fillStrokeRR(ctx, 42, 68, 88, 36, 18, 'rgba(15,23,42,0.82)', '#38bdf8', 2);
+        drawBoldText(ctx, '3.4k STP', 86, 86, 12, '#e0f2fe');
+        fillStrokeRR(ctx, 336, 68, 88, 36, 18, 'rgba(15,23,42,0.82)', '#f59e0b', 2);
+        drawBoldText(ctx, 'EXP 12m', 380, 86, 12, '#fef3c7');
+      }
+      if (opt === 'radial') {
+        drawCareArcs(ctx);
+      }
+
+      drawHomeHeader(ctx, 'Pikachu Lv.42', opt === 'radial' ? 'Tap Header → Wheel' : 'Happy · Streak 6d');
+      drawHomeButtons(ctx, 324);
+
+      if (opt === 'wearos') {
+        drawTileDots(ctx, 3, 1, '‹ TEAM', 'WORLD ›');
+        drawSemiText(ctx, '↑ Apps   ↓ Quick', 233, 444, 11, '#64748b');
+      } else if (opt === 'watchos') {
+        fillStrokeRR(ctx, 173, 396, 120, 34, 17, '#1e2533', '#ffcb05', 2);
+        drawBoldText(ctx, '••• APPS', 233, 413, 13, '#ffcb05');
+        drawSemiText(ctx, '↑ Smart Stack', 233, 444, 11, '#64748b');
+      } else if (opt === 'radial') {
+        fillStrokeRR(ctx, 173, 396, 120, 34, 17, '#ef4444', '#1e2533', 2);
+        drawBoldText(ctx, '◎ MENU', 233, 413, 13, '#ffffff');
+      } else if (opt === 'evolution') {
+        drawTileDots(ctx, 5, 2, '‹ PARTY', 'EXPLORE ›');
+        drawSemiText(ctx, '↑ Card   Tap Header: Menu', 233, 444, 11, '#64748b');
+      }
+    }
+
+    // 2. WEAR OS: TEAM & YOU (tile 0)
+    else if (scr === 'team') {
+      drawSubHeader(ctx, 'TEAM & YOU', 'Swipe → Pet');
+      const cards = [
+        { lbl: 'PARTY (4 / 6)', sub: 'Pikachu · Gengar · Lapras...', col: '#1e3a5f', acc: '#38bdf8', k: 'party' },
+        { lbl: 'PC BOX (36)', sub: 'Manage banked mons', col: '#1b3b36', acc: '#22c55e', k: 'dex' },
+        { lbl: 'TRAINER CARD', sub: 'Medals · Today Goals (2/3)', col: '#3b2e18', acc: '#fbbf24', k: 'card' },
+      ];
+      cards.forEach((c, i) => {
+        const y = 96 + i * 88;
+        const inset = (i === 0 || i === 2) ? 24 : 0;
+        fillStrokeRR(ctx, 48 + inset, y, 370 - inset * 2, 74, 37, c.col, c.acc, 2.5);
+        drawIcon(ctx, c.k, 86 + inset, y + 37, 26, '#fff');
+        drawBoldText(ctx, c.lbl, 124 + inset, y + 27, 17, '#ffffff', 'left');
+        drawSemiText(ctx, c.sub, 124 + inset, y + 49, 12, '#cbd5e1', 'left');
+      });
+      drawTileDots(ctx, 3, 0, null, null, true);
+    }
+
+    // 3. WEAR OS: WORLD HUB (tile 2)
+    else if (scr === 'hub') {
+      drawSubHeader(ctx, 'WORLD HUB', 'Tap a destination');
+      const tiles = [
+        { x: 64,  y: 96,  w: 160, h: 118, col: '#14532d', acc: '#4ade80', k: 'wild',  t: 'WILD', s: 'Hunt & Exped.' },
+        { x: 242, y: 96,  w: 160, h: 118, col: '#7c2d12', acc: '#fb923c', k: 'town',  t: 'TOWN', s: 'Mart·Café·Park' },
+        { x: 64,  y: 228, w: 160, h: 118, col: '#1e3a8a', acc: '#60a5fa', k: 'arena', t: 'ARENA', s: 'Gyms & Tower' },
+        { x: 242, y: 228, w: 160, h: 118, col: '#4c1d95', acc: '#c084fc', k: 'den',   t: 'DEEP DEN', s: 'Roguelike' },
+      ];
+      for (const b of tiles) {
+        fillStrokeRR(ctx, b.x, b.y, b.w, b.h, 24, b.col, b.acc, 2.5);
+        drawIcon(ctx, b.k, b.x + b.w / 2, b.y + 38, 34, '#fff');
+        drawBoldText(ctx, b.t, b.x + b.w / 2, b.y + 76, 18, '#ffffff');
+        drawSemiText(ctx, b.s, b.x + b.w / 2, b.y + 98, 12, '#dbeafe');
+      }
+      drawTileDots(ctx, 3, 2, null, null, true);
+    }
+
+    // 4. TOWN SUB-HUB (shared across options, Radial renders 4-quadrant compass!)
+    else if (scr === 'town') {
+      drawSubHeader(ctx, 'TAMAPOKE TOWN', 'Swipe ↓ Back');
+      if (opt === 'radial') {
+        const quads = [
+          { x: 233, y: 148, col: '#7c2d12', acc: '#fb923c', k: 'mart',   t: 'MART',   s: '30% Deal' },
+          { x: 332, y: 246, col: '#78350f', acc: '#fbbf24', k: 'cafe',   t: 'CAFÉ',   s: 'Treats' },
+          { x: 233, y: 344, col: '#14532d', acc: '#4ade80', k: 'park',   t: 'PARK',   s: 'Play & Fish' },
+          { x: 134, y: 246, col: '#7f1d1d', acc: '#f87171', k: 'center', t: 'CENTER', s: 'Heal Free' },
+        ];
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(233, 246, 108, 0, Math.PI * 2);
+        ctx.stroke();
+        for (const q of quads) {
+          ctx.beginPath();
+          ctx.arc(q.x, q.y, 52, 0, Math.PI * 2);
+          ctx.fillStyle = q.col;
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = q.acc;
+          ctx.stroke();
+          drawIcon(ctx, q.k, q.x, q.y - 12, 24, '#fff');
+          drawBoldText(ctx, q.t, q.x, q.y + 16, 13, '#fff');
+          drawSemiText(ctx, q.s, q.x, q.y + 32, 10, '#e2e8f0');
+        }
+        ctx.beginPath();
+        ctx.arc(233, 246, 32, 0, Math.PI * 2);
+        ctx.fillStyle = '#1e2533';
+        ctx.fill();
+        ctx.strokeStyle = '#ffcb05';
+        ctx.stroke();
+        drawBoldText(ctx, 'TOWN', 233, 246, 12, '#ffcb05');
+      } else {
+        const spots = [
+          { x: 64,  y: 98,  w: 160, h: 118, col: '#7c2d12', acc: '#fb923c', k: 'mart',   t: 'MART',   s: '30% Held Item' },
+          { x: 242, y: 98,  w: 160, h: 118, col: '#78350f', acc: '#fbbf24', k: 'cafe',   t: 'CAFÉ',   s: '5 Flavor Treats' },
+          { x: 64,  y: 230, w: 160, h: 118, col: '#14532d', acc: '#4ade80', k: 'park',   t: 'PARK',   s: 'Fish · Rhythm' },
+          { x: 242, y: 230, w: 160, h: 118, col: '#7f1d1d', acc: '#f87171', k: 'center', t: 'CENTER', s: 'Nurse Checkup' },
+        ];
+        for (const s of spots) {
+          fillStrokeRR(ctx, s.x, s.y, s.w, s.h, 24, s.col, s.acc, 2.5);
+          drawIcon(ctx, s.k, s.x + s.w / 2, s.y + 36, 32, '#fff');
+          drawBoldText(ctx, s.t, s.x + s.w / 2, s.y + 74, 18, '#ffffff');
+          drawSemiText(ctx, s.s, s.x + s.w / 2, s.y + 96, 12, '#fde68a');
+        }
+      }
+      if (st.selectedTownSpot) {
+        fillStrokeRR(ctx, 98, 372, 270, 44, 22, '#1e293b', '#ffcb05', 2);
+        drawBoldText(ctx, `Pikachu visited ${st.selectedTownSpot}! +Joy`, 233, 394, 13, '#ffcb05');
+      }
+    }
+
+    // 5. ARENA SUB-HUB (Gyms + Tower + LAN)
+    else if (scr === 'arena') {
+      drawSubHeader(ctx, 'BATTLE ARENA', 'Swipe ↓ Back');
+      const rows = [
+        { lbl: 'GYM LADDERS', sub: '9 Regions · 8 Leaders + E4', col: '#1e3a8a', acc: '#60a5fa', k: 'gym' },
+        { lbl: 'BATTLE TOWER', sub: 'Streak: 4 · Lv.50 3v3 Climb', col: '#0f766e', acc: '#2dd4bf', k: 'tower' },
+        { lbl: 'LAN BATTLE', sub: 'Local ESP-NOW 1v1 & Trade', col: '#581c87', acc: '#c084fc', k: 'train' },
+      ];
+      rows.forEach((r, i) => {
+        const y = 98 + i * 90;
+        const inset = (i === 0 || i === 2) ? 24 : 0;
+        fillStrokeRR(ctx, 48 + inset, y, 370 - inset * 2, 76, 38, r.col, r.acc, 2.5);
+        drawIcon(ctx, r.k, 88 + inset, y + 38, 28, '#fff');
+        drawBoldText(ctx, r.lbl, 126 + inset, y + 28, 17, '#fff', 'left');
+        drawSemiText(ctx, r.sub, 126 + inset, y + 50, 12, '#cbd5e1', 'left');
+      });
+    }
+
+    // 6. WILD / EXPEDITIONS SUB-HUB
+    else if (scr === 'wild') {
+      drawSubHeader(ctx, 'WILD & EXPEDITIONS', 'Swipe ↓ Back');
+      fillStrokeRR(ctx, 64, 98, 338, 96, 26, '#14532d', '#4ade80', 2.5);
+      drawIcon(ctx, 'wild', 110, 146, 34, '#fff');
+      drawBoldText(ctx, 'WILD HUNT · ‹ JOHTO ›', 152, 134, 17, '#fff', 'left');
+      drawSemiText(ctx, 'Tap to encounter & catch', 152, 160, 12, '#bbf7d0', 'left');
+
+      fillStrokeRR(ctx, 56, 208, 354, 108, 26, '#431407', '#fb923c', 2.5);
+      drawIcon(ctx, 'exped', 102, 262, 34, '#fff');
+      drawBoldText(ctx, 'EXPEDITION: VOLCANO', 142, 238, 16, '#fff', 'left');
+      drawSemiText(ctx, '12m left · +180 steps bonus', 142, 260, 12, '#fed7aa', 'left');
+      fillStrokeRR(ctx, 142, 278, 224, 12, 6, '#7c2d12', null, 0);
+      fillStrokeRR(ctx, 142, 278, 138, 12, 6, '#fb923c', null, 0);
+
+      fillStrokeRR(ctx, 108, 332, 250, 56, 28, '#3b0764', '#c084fc', 2);
+      drawBoldText(ctx, 'DEEP DEN (Floor 1/8)', 233, 360, 15, '#f3e8ff');
+    }
+
+    // 7. WEAR OS SCROLLING PILL LAUNCHER
+    else if (scr === 'launcher' || scr === 'menu') {
+      const items = [
+        { k: 'card',     lbl: 'Pet Card & Stats', col: '#1e3a5f', acc: '#38bdf8' },
+        { k: 'dex',      lbl: 'Pokédex (248 / 1025)', col: '#4c1d95', acc: '#a855f7' },
+        { k: 'medals',   lbl: 'Medals & Today', col: '#422006', acc: '#fbbf24' },
+        { k: 'bag',      lbl: 'Shared Bag', col: '#431407', acc: '#fb923c' },
+        { k: 'juke',     lbl: 'Jukebox (8 Tracks)', col: '#14532d', acc: '#4ade80' },
+        { k: 'settings', lbl: 'Settings & Rules', col: '#1e293b', acc: '#94a3b8' },
+        { k: 'food',     lbl: 'Retire Companion', col: '#450a0a', acc: '#ef4444' },
+      ];
+      drawSubHeader(ctx, scr === 'launcher' ? 'ALL APPS' : 'MENU (SCROLLABLE)', 'Drag ↑↓ to scroll · ↓ Back');
+      const rowH = 60, gap = 10;
+      const maxScroll = Math.max(0, items.length * (rowH + gap) - 290);
+      const yBase = 92 - st.scroll * maxScroll;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 82, 466, 332);
+      ctx.clip();
+      items.forEach((it, i) => {
+        const y = yBase + i * (rowH + gap);
+        if (y + rowH < 70 || y > 430) return;
+        // TransformingLazyColumn taper near top/bottom curve of 466px bezel
+        const distFromMid = Math.abs((y + rowH / 2) - 246);
+        const inset = Math.pow(clamp(distFromMid / 170, 0, 1), 1.8) * 58;
+        const x = 44 + inset;
+        const w = 378 - inset * 2;
+        fillStrokeRR(ctx, x, y, w, rowH, rowH / 2, it.col, it.acc, 2.2);
+        drawIcon(ctx, it.k, x + 32, y + rowH / 2, 26, '#fff');
+        drawBoldText(ctx, it.lbl, x + 62, y + rowH / 2, 16, '#ffffff', 'left');
+      });
+      ctx.restore();
+      drawRimScrollbar(ctx, st.scroll, 0.42);
+    }
+
+    // 8. QUICK SETTINGS SHADE (Wear OS & watchOS)
+    else if (scr === 'quick') {
+      drawSubHeader(ctx, '11:05 AM  ·  BAT 88%', 'Quick Controls · Swipe ↑ Close');
+      const q = [
+        { k: 'bright', lbl: 'Bright', val: st.toggles.bright, x: 146, y: 156, icon: '☀' },
+        { k: 'sound',  lbl: 'Sound',  val: st.toggles.sound,  x: 320, y: 156, icon: '🔊' },
+        { k: 'juke',   lbl: 'Jukebox',val: st.toggles.juke,   x: 146, y: 268, icon: '♪' },
+        { k: 'steps',  lbl: 'Steps',  val: st.toggles.steps,  x: 320, y: 268, icon: '👟' },
+      ];
+      for (const b of q) {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 44, 0, Math.PI * 2);
+        ctx.fillStyle = b.val ? '#2563eb' : '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = b.val ? '#93c5fd' : '#475569';
+        ctx.stroke();
+        drawBoldText(ctx, b.icon, b.x, b.y - 8, 22, '#fff');
+        drawSemiText(ctx, b.lbl, b.x, b.y + 18, 12, '#e2e8f0');
+      }
+      fillStrokeRR(ctx, 118, 344, 230, 52, 26, '#1e293b', '#94a3b8', 2);
+      drawBoldText(ctx, '⚙  All Settings', 233, 370, 16, '#f8fafc');
+    }
+
+    // 9. WATCHOS SMART STACK
+    else if (scr === 'stack') {
+      drawSubHeader(ctx, 'SMART STACK', '11:05 · Live Cards First');
+      const maxS = 240;
+      const y0 = 90 - st.scroll * maxS;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 82, 466, 336);
+      ctx.clip();
+
+      // Card 1: Live Expedition
+      fillStrokeRR(ctx, 44, y0, 378, 96, 22, '#431407', '#fb923c', 2.5);
+      drawBoldText(ctx, 'LIVE · EXPEDITION: VOLCANO', 66, y0 + 24, 14, '#fed7aa', 'left');
+      drawBoldText(ctx, '12m 18s remaining', 66, y0 + 48, 19, '#ffffff', 'left');
+      fillStrokeRR(ctx, 66, y0 + 68, 334, 12, 6, '#7c2d12', null, 0);
+      fillStrokeRR(ctx, 66, y0 + 68, 210, 12, 6, '#fb923c', null, 0);
+
+      // Card 2: Pet Stats
+      const y1 = y0 + 108;
+      fillStrokeRR(ctx, 44, y1, 378, 108, 22, '#1e293b', '#38bdf8', 2.5);
+      drawBoldText(ctx, 'PIKACHU Lv.42 · BOND 84', 66, y1 + 24, 15, '#7dd3fc', 'left');
+      drawSemiText(ctx, 'HP 118   ATK 89   SPD 124', 66, y1 + 52, 14, '#f8fafc', 'left');
+      drawSemiText(ctx, 'Moves: Thunderbolt · Quick Atk', 66, y1 + 78, 13, '#cbd5e1', 'left');
+
+      // Card 3: Today's Goals
+      const y2 = y1 + 120;
+      fillStrokeRR(ctx, 44, y2, 378, 92, 22, '#14532d', '#4ade80', 2.5);
+      drawBoldText(ctx, "TODAY'S GOALS · 2 / 3", 66, y2 + 26, 15, '#bbf7d0', 'left');
+      drawSemiText(ctx, '✓ Feed twice   ✓ Win 1 Gym   ○ 3,500 Steps', 66, y2 + 58, 13, '#ffffff', 'left');
+
+      // Card 4: Quick Trio
+      const y3 = y2 + 104;
+      fillStrokeRR(ctx, 44, y3, 378, 94, 22, '#1e1b4b', '#818cf8', 2.5);
+      drawBoldText(ctx, 'QUICK LAUNCH', 233, y3 + 22, 13, '#c7d2fe');
+      const trio = [
+        { x: 118, k: 'wild', l: 'Wild', c: '#16a34a' },
+        { x: 233, k: 'town', l: 'Town', c: '#ea580c' },
+        { x: 348, k: 'gym',  l: 'Gyms', c: '#2563eb' },
+      ];
+      for (const b of trio) {
+        ctx.beginPath();
+        ctx.arc(b.x, y3 + 58, 24, 0, Math.PI * 2);
+        ctx.fillStyle = b.c;
+        ctx.fill();
+        drawIcon(ctx, b.k, b.x, y3 + 58, 22, '#fff');
+      }
+      ctx.restore();
+      drawRimScrollbar(ctx, st.scroll, 0.45);
+    }
+
+    // 10. WATCHOS BUBBLE GRID + LIST TOGGLE
+    else if (scr === 'grid') {
+      drawSubHeader(ctx, st.gridMode === 'grid' ? 'APP GRID' : 'APP LIST', 'Tap mode pill below');
+      if (st.gridMode === 'grid') {
+        const bubbles = [
+          // Row 1 (2)
+          { x: 162, y: 126, r: 42, c: '#16a34a', k: 'wild',  l: 'Wild' },
+          { x: 304, y: 126, r: 42, c: '#ea580c', k: 'town',  l: 'Town' },
+          // Row 2 (3)
+          { x: 102, y: 218, r: 44, c: '#2563eb', k: 'gym',   l: 'Gyms' },
+          { x: 233, y: 218, r: 46, c: '#0d9488', k: 'tower', l: 'Tower' },
+          { x: 364, y: 218, r: 44, c: '#d97706', k: 'exped', l: 'Exped' },
+          // Row 3 (2)
+          { x: 162, y: 310, r: 42, c: '#7c3aed', k: 'dex',   l: 'Dex' },
+          { x: 304, y: 310, r: 42, c: '#db2777', k: 'party', l: 'Party' },
+        ];
+        for (const b of bubbles) {
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fillStyle = b.c;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.stroke();
+          drawIcon(ctx, b.k, b.x, b.y - 8, 28, '#fff');
+          drawBoldText(ctx, b.l, b.x, b.y + 20, 12, '#fff');
+        }
+      } else {
+        const list = [
+          { k: 'wild',  l: 'Wild Hunt & Region', c: '#14532d', a: '#4ade80' },
+          { k: 'town',  l: 'Town (Mart · Café · Park)', c: '#7c2d12', a: '#fb923c' },
+          { k: 'gym',   l: 'Gyms & Battle Tower', c: '#1e3a8a', a: '#60a5fa' },
+          { k: 'exped', l: 'Expeditions (12m left)', c: '#78350f', a: '#fbbf24' },
+        ];
+        list.forEach((it, i) => {
+          const y = 94 + i * 66;
+          const inset = (i === 0 || i === 3) ? 26 : 0;
+          fillStrokeRR(ctx, 48 + inset, y, 370 - inset * 2, 56, 28, it.c, it.a, 2);
+          drawIcon(ctx, it.k, 82 + inset, y + 28, 24, '#fff');
+          drawBoldText(ctx, it.l, 112 + inset, y + 28, 15, '#fff', 'left');
+        });
+        drawRimScrollbar(ctx, st.scroll, 0.45);
+      }
+      // Grid / List toggle pill
+      fillStrokeRR(ctx, 138, 382, 190, 42, 21, '#1e293b', '#ffcb05', 2);
+      drawBoldText(ctx, st.gridMode === 'grid' ? '☷ GRID  |  ≡ LIST' : '☷ GRID  |  [≡ LIST]', 233, 403, 13, '#ffcb05');
+    }
+
+    // 11. OPTION 3: POKÉBALL RADIAL WHEEL
+    else if (scr === 'wheel') {
+      const nodes = [
+        { k: 'wild',     l: 'WILD',   s: 'Hunt & Exped.', c: '#16a34a' },
+        { k: 'town',     l: 'TOWN',   s: 'Mart·Café·Park',c: '#ea580c' },
+        { k: 'arena',    l: 'ARENA',  s: 'Gyms & Tower',  c: '#2563eb' },
+        { k: 'team',     l: 'TEAM',   s: 'Party & Box',   c: '#0891b2' },
+        { k: 'dex',      l: 'DEX',    s: '248 / 1025',    c: '#7c3aed' },
+        { k: 'settings', l: 'SYSTEM', s: 'Juke & Setup',  c: '#475569' },
+      ];
+      // Subtle ring track
+      ctx.beginPath();
+      ctx.arc(233, 233, 172, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.stroke();
+
+      nodes.forEach((n, i) => {
+        const a = (-90 + i * 60) * Math.PI / 180;
+        const nx = 233 + Math.cos(a) * 172;
+        const ny = 233 + Math.sin(a) * 172;
+        const active = i === st.wheelSel;
+        ctx.beginPath();
+        ctx.arc(nx, ny, active ? 42 : 34, 0, Math.PI * 2);
+        ctx.fillStyle = active ? n.c : '#1e293b';
+        ctx.fill();
+        ctx.lineWidth = active ? 3.5 : 2;
+        ctx.strokeStyle = active ? '#ffcb05' : '#475569';
+        ctx.stroke();
+        drawIcon(ctx, n.k, nx, ny - 6, active ? 26 : 20, '#fff');
+        drawBoldText(ctx, n.l, nx, ny + 18, active ? 10 : 9, '#fff');
+      });
+
+      const cur = nodes[st.wheelSel];
+      ctx.beginPath();
+      ctx.arc(233, 233, 96, 0, Math.PI * 2);
+      ctx.fillStyle = '#141b29';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = cur.c;
+      ctx.stroke();
+
+      drawIcon(ctx, cur.k, 233, 182, 34, '#fff');
+      drawBoldText(ctx, cur.l, 233, 224, 24, '#ffffff');
+      drawSemiText(ctx, cur.s, 233, 248, 13, '#cbd5e1');
+      fillStrokeRR(ctx, 173, 266, 120, 36, 18, cur.c, '#ffcb05', 2);
+      drawBoldText(ctx, 'OPEN', 233, 284, 15, '#ffffff');
+    }
+
+    // 12. OPTION 4: EXPLORE HUB (tile 3)
+    else if (scr === 'explore') {
+      drawSubHeader(ctx, 'EXPLORE HUB', 'Scroll ↑↓ · Swipe → Battle');
+      const items = [
+        { k: 'wild',  t: 'Wild Encounters', s: 'Region: ‹ Johto ›', c: '#14532d', a: '#4ade80' },
+        { k: 'town',  t: 'Visit Town',      s: 'Mart · Café · Park · Center', c: '#7c2d12', a: '#fb923c' },
+        { k: 'exped', t: 'Expeditions',     s: 'Volcano · 15 / 30 / 60m', c: '#78350f', a: '#fbbf24' },
+        { k: 'den',   t: 'Deep Den',        s: 'Roguelike 3-Layer Dive', c: '#4c1d95', a: '#c084fc' },
+      ];
+      const maxS = 90;
+      const y0 = 92 - st.scroll * maxS;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 82, 466, 322);
+      ctx.clip();
+      items.forEach((it, i) => {
+        const y = y0 + i * 82;
+        const inset = (i === 0 || i === 3) ? 18 : 0;
+        fillStrokeRR(ctx, 50 + inset, y, 366 - inset * 2, 70, 35, it.c, it.a, 2.2);
+        drawIcon(ctx, it.k, 88 + inset, y + 35, 26, '#fff');
+        drawBoldText(ctx, it.t, 122 + inset, y + 25, 17, '#fff', 'left');
+        drawSemiText(ctx, it.s, 122 + inset, y + 47, 12, '#e2e8f0', 'left');
+      });
+      ctx.restore();
+      drawRimScrollbar(ctx, st.scroll, 0.52);
+      drawTileDots(ctx, 5, 3, null, null, true);
+    }
+
+    // 13. OPTION 4: TRAINER / PARTY / CARD PLACEHOLDERS
+    else if (scr === 'party') {
+      drawSubHeader(ctx, 'PARTY & BOX', 'Swipe → Pet');
+      for (let i = 0; i < 4; i++) {
+        const col = i % 2, row = Math.floor(i / 2);
+        fillStrokeRR(ctx, 76 + col * 162, 108 + row * 116, 148, 102, 22, '#1e293b', '#38bdf8', 2);
+        drawBoldText(ctx, ['Gengar', 'Lapras', 'Arcanine', 'Scizor'][i], 150 + col * 162, 152 + row * 116, 17, '#fff');
+        drawSemiText(ctx, ['Lv.40', 'Lv.38', 'Lv.44', 'Lv.41'][i], 150 + col * 162, 178 + row * 116, 13, '#7dd3fc');
+      }
+      fillStrokeRR(ctx, 148, 352, 170, 44, 22, '#14532d', '#4ade80', 2);
+      drawBoldText(ctx, 'PC BOX (36)', 233, 374, 15, '#fff');
+      drawTileDots(ctx, 5, 1, null, null, true);
+    } else if (scr === 'trainer') {
+      drawSubHeader(ctx, 'TRAINER & MEDALS', 'Swipe → Party');
+      fillStrokeRR(ctx, 64, 102, 338, 132, 24, '#1e293b', '#fbbf24', 2);
+      drawBoldText(ctx, 'ASH · 248 DEX · 14 BADGES', 233, 138, 16, '#fbbf24');
+      drawSemiText(ctx, 'Today: 2/3 Goals · 3,420 Steps', 233, 174, 14, '#fff');
+      drawTileDots(ctx, 5, 0, null, null, true);
+    } else if (scr === 'card') {
+      drawSubHeader(ctx, 'PIKACHU STAT CARD', 'Swipe ↓ Home');
+      fillStrokeRR(ctx, 64, 102, 338, 220, 24, '#1e293b', '#38bdf8', 2);
+      drawBoldText(ctx, 'Lv.42 · Bond 84 · Quiet', 233, 138, 17, '#7dd3fc');
+      drawSemiText(ctx, 'HP 118  ·  ATK 89  ·  DEF 64  ·  SPD 124', 233, 180, 14, '#fff');
+      drawSemiText(ctx, 'Moves: Thunderbolt · Quick Attack', 233, 224, 13, '#cbd5e1');
+      drawSemiText(ctx, 'Iron Tail · Electro Ball', 233, 250, 13, '#cbd5e1');
+    }
+
+    ctx.restore();
+
+    // Outer realistic dark Pokéball AMOLED bezel ring
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(233, 233, 236, 0, Math.PI * 2);
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#181e29';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(233, 233, 233, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- Choreographed Movie Timelines (12s each, deterministic) ----------
+  // Each step: [tStart, tEnd, screen, params, caption, cursorType, p0, p1]
+  // cursorType: 'none' | 'tap' | 'swipe'
+  const SCRIPTS = {
+    wearos: [
+      [0.0, 1.4, 'home', {}, 'Home: Clean 3-tile carousel + Care Arcs', 'none'],
+      [1.4, 2.3, 'home', {}, 'Swipe Right → World Hub (1 swipe!)', 'swipe', [370, 233], [96, 233]],
+      [2.3, 3.8, 'hub', {}, 'World Hub: Big 2×2 Wild / Town / Arena / Den', 'tap', [322, 155]],
+      [3.8, 5.4, 'town', {}, 'Town Hub: Mart, Café, Park & Center', 'tap', [144, 155]],
+      [5.4, 6.2, 'town', { selectedTownSpot: 'Mart' }, 'Swipe Down → Back to World Hub', 'swipe', [233, 110], [233, 340]],
+      [6.2, 7.2, 'hub', {}, 'Tap Arena → Gyms, Battle Tower & LAN', 'tap', [144, 287]],
+      [7.2, 8.2, 'arena', {}, 'Swipe Down → Back to Home', 'swipe', [233, 110], [233, 340]],
+      [8.2, 9.1, 'home', {}, 'Swipe Up on Home → Wear OS App Launcher', 'swipe', [233, 360], [233, 120]],
+      [9.1, 10.4, 'launcher', { scrollAnim: [0, 0.85] }, 'Scrolling Pill Rows + Curved Rim Bar', 'swipe', [233, 310], [233, 170]],
+      [10.4, 11.1, 'home', {}, 'Swipe Down on Home → Quick Controls', 'swipe', [233, 110], [233, 350]],
+      [11.1, 12.0, 'quick', {}, 'Quick Shade: Bright, Sound, Juke, Steps', 'none'],
+    ],
+    watchos: [
+      [0.0, 1.4, 'home', {}, 'Watch Face: Live Corner Complications', 'none'],
+      [1.4, 2.3, 'home', {}, 'Swipe Up → Smart Stack (Live Cards)', 'swipe', [233, 360], [233, 120]],
+      [2.3, 4.4, 'stack', { scrollAnim: [0, 0.9] }, 'Smart Stack: Live Expedition + Stats + Goals', 'swipe', [233, 320], [233, 160]],
+      [4.4, 5.2, 'stack', { scroll: 0.9 }, 'Swipe Down → Back to Watch Face', 'swipe', [233, 110], [233, 340]],
+      [5.2, 6.1, 'home', {}, 'Tap (••• APPS) Pill → Bubble Grid', 'tap', [233, 413]],
+      [6.1, 7.7, 'grid', { gridMode: 'grid' }, 'Bubble Grid: Tap LIST for readable rows', 'tap', [233, 403]],
+      [7.7, 9.2, 'grid', { gridMode: 'list' }, 'List Mode: Tap Town to enter', 'tap', [233, 188]],
+      [9.2, 10.8, 'town', {}, 'Town Hub: Mart, Café, Park & Center', 'none'],
+      [10.8, 12.0, 'quick', {}, 'Swipe Down on Home → Control Center', 'none'],
+    ],
+    radial: [
+      [0.0, 1.5, 'home', {}, 'Clean Home: No 7-stop horizontal strip', 'none'],
+      [1.5, 2.4, 'home', {}, 'Tap Header / MENU → Radial Wheel', 'tap', [233, 413]],
+      [2.4, 3.8, 'wheel', { wheelSel: 0 }, 'Highlight WILD on perimeter ring', 'tap', [382, 148]],
+      [3.8, 5.4, 'wheel', { wheelSel: 1 }, 'Select TOWN → Big label dead-center', 'tap', [233, 284]],
+      [5.4, 7.6, 'town', {}, '4-Quadrant Compass: Mart, Café, Park, Center', 'tap', [233, 148]],
+      [7.6, 8.6, 'town', { selectedTownSpot: 'Mart' }, 'Swipe Down → Back to Radial Wheel', 'swipe', [233, 110], [233, 340]],
+      [8.6, 10.3, 'wheel', { wheelSel: 2 }, 'Select ARENA → Tap OPEN', 'tap', [233, 284]],
+      [10.3, 12.0, 'arena', {}, 'Gyms, Battle Tower & LAN — 2 taps from Home', 'none'],
+    ],
+    evolution: [
+      [0.0, 1.4, 'home', {}, '5-Tile Carousel (trimmed from 7 stops)', 'none'],
+      [1.4, 2.3, 'home', {}, 'Swipe Right → Explore Hub', 'swipe', [370, 233], [96, 233]],
+      [2.3, 4.3, 'explore', { scrollAnim: [0, 0.9] }, 'Scrollable Explore: Wild, Town, Exped., Den', 'swipe', [233, 310], [233, 170]],
+      [4.3, 5.8, 'town', {}, 'Town Hub: Mart, Café, Park & Center', 'none'],
+      [5.8, 6.7, 'explore', { scroll: 0.5 }, 'Swipe Right → Battle Arena (Gyms + Tower)', 'swipe', [370, 233], [96, 233]],
+      [6.7, 8.2, 'arena', {}, 'Arena: 9 Gyms, Battle Tower & LAN', 'none'],
+      [8.2, 9.2, 'home', {}, 'Tap Header → Upgraded Scrollable Menu', 'tap', [233, 48]],
+      [9.2, 12.0, 'menu', { scrollAnim: [0, 0.85] }, 'Scrollable Menu Pill Rows (fixes 7-row limit)', 'swipe', [233, 310], [233, 170]],
+    ]
+  };
+
+  function evalScriptAt(opt, timeSec) {
+    const t = ((timeSec % DURATION) + DURATION) % DURATION;
+    const steps = SCRIPTS[opt];
+    let step = steps[0];
+    for (const s of steps) {
+      if (t >= s[0] && t <= s[1]) { step = s; break; }
+    }
+    const [t0, t1, scr, params, caption, cursorType, p0, p1] = step;
+    const u = clamp((t - t0) / Math.max(0.001, t1 - t0), 0, 1);
+
+    const st = defaultState(opt);
+    st.screen = scr;
+    Object.assign(st, params);
+    if (params.scrollAnim) {
+      st.scroll = lerp(params.scrollAnim[0], params.scrollAnim[1], easeInOut(u));
+    }
+
+    let cursor = null;
+    if (cursorType === 'tap' && p0) {
+      // Tap lands around u=0.5..0.85
+      const active = u > 0.35;
+      const pulse = active ? clamp((u - 0.35) / 0.65, 0, 1) : 0;
+      cursor = { kind: 'tap', x: p0[0], y: p0[1], pulse, active };
+    } else if (cursorType === 'swipe' && p0 && p1) {
+      const eu = easeInOut(clamp((u - 0.1) / 0.8, 0, 1));
+      cursor = {
+        kind: 'swipe',
+        x0: p0[0], y0: p0[1],
+        x: lerp(p0[0], p1[0], eu),
+        y: lerp(p0[1], p1[1], eu),
+        u: eu
+      };
+    }
+
+    return { st, caption, cursor, t };
+  }
+
+  function drawCursor(ctx, cursor) {
+    if (!cursor) return;
+    ctx.save();
+    if (cursor.kind === 'swipe') {
+      ctx.strokeStyle = 'rgba(255, 203, 5, 0.72)';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cursor.x0, cursor.y0);
+      ctx.lineTo(cursor.x, cursor.y);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cursor.x, cursor.y, 16, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 203, 5, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    } else if (cursor.kind === 'tap') {
+      if (cursor.active) {
+        ctx.beginPath();
+        ctx.arc(cursor.x, cursor.y, 14 + cursor.pulse * 22, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 203, 5, ${1 - cursor.pulse})`;
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cursor.x, cursor.y, cursor.active ? 12 : 15, 0, Math.PI * 2);
+      ctx.fillStyle = cursor.active ? '#ffcb05' : 'rgba(255, 203, 5, 0.6)';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ---------- Frame Compositors (Single & 2x2 Comparison) ----------
+  function renderSingleFrame(ctx, W, H, opt, timeSec, overrideState = null) {
+    ctx.fillStyle = '#0f131b';
+    ctx.fillRect(0, 0, W, H);
+
+    // Top title banner
+    drawBoldText(ctx, OPTION_META[opt].title, W / 2, 24, W > 460 ? 18 : 15, '#ffcb05');
+
+    let st, caption, cursor;
+    if (overrideState) {
+      st = overrideState;
+      caption = `Interactive · Screen: ${st.screen.toUpperCase()}`;
+      cursor = null;
+    } else {
+      const ev = evalScriptAt(opt, timeSec);
+      st = ev.st; caption = ev.caption; cursor = ev.cursor;
+    }
+
+    const size = Math.min(W - 28, H - 96);
+    const scale = size / 466;
+    const ox = (W - size) / 2;
+    const oy = 46;
+
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    drawWatchFace(ctx, st, timeSec);
+    drawCursor(ctx, cursor);
+    ctx.restore();
+
+    // Bottom caption pill
+    fillStrokeRR(ctx, 14, H - 44, W - 28, 34, 17, '#182030', '#334155', 1.5);
+    drawSemiText(ctx, caption, W / 2, H - 27, W > 460 ? 13 : 11.5, '#f1f5f9');
+  }
+
+  function renderCompareFrame(ctx, W, H, timeSec) {
+    ctx.fillStyle = '#0d1118';
+    ctx.fillRect(0, 0, W, H);
+
+    drawBoldText(ctx, 'TamaPoke UI/UX Options (466×466 Round AMOLED)', W / 2, 22, 18, '#ffcb05');
+
+    const cells = [
+      { opt: 'wearos',    x: 12,        y: 44,          lbl: '1. Wear OS Hub ★ (Recommended)' },
+      { opt: 'watchos',   x: W / 2 + 6, y: 44,          lbl: '2. watchOS Stack + Grid' },
+      { opt: 'radial',    x: 12,        y: 44 + (H - 52) / 2, lbl: '3. Pokéball Radial Wheel' },
+      { opt: 'evolution', x: W / 2 + 6, y: 44 + (H - 52) / 2, lbl: '4. Focused Evolution (5-Tile)' },
+    ];
+    const cw = W / 2 - 18;
+    const ch = (H - 60) / 2;
+    const watchSize = Math.min(cw - 16, ch - 62);
+    const scale = watchSize / 466;
+
+    for (const c of cells) {
+      fillStrokeRR(ctx, c.x, c.y, cw, ch, 16, '#151c28', c.opt === 'wearos' ? '#ffcb05' : '#2b364a', c.opt === 'wearos' ? 2 : 1.5);
+      drawBoldText(ctx, c.lbl, c.x + cw / 2, c.y + 18, 13, c.opt === 'wearos' ? '#ffcb05' : '#e2e8f0');
+
+      const ev = evalScriptAt(c.opt, timeSec);
+      const wx = c.x + (cw - watchSize) / 2;
+      const wy = c.y + 32;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.scale(scale, scale);
+      drawWatchFace(ctx, ev.st, timeSec);
+      drawCursor(ctx, ev.cursor);
+      ctx.restore();
+
+      drawSemiText(ctx, ev.caption, c.x + cw / 2, c.y + ch - 14, 10.5, '#93c5fd');
+    }
+  }
+
+  // ---------- Interactive Try-It Engine ----------
+  let userState = defaultState('wearos');
+  function applyGesture(gest) {
+    const st = userState;
+    const o = st.opt;
+    if (gest === 'reset') { userState = defaultState(o); return; }
+
+    if (o === 'wearos') {
+      if (gest === 'left') {
+        if (st.screen === 'home') st.screen = 'team';
+        else if (st.screen === 'hub') st.screen = 'home';
+      } else if (gest === 'right') {
+        if (st.screen === 'home') st.screen = 'hub';
+        else if (st.screen === 'team') st.screen = 'home';
+      } else if (gest === 'up') {
+        if (st.screen === 'home') { st.screen = 'launcher'; st.scroll = 0; }
+        else if (st.screen === 'quick') st.screen = 'home';
+        else if (st.screen === 'launcher') st.scroll = clamp(st.scroll + 0.45, 0, 1);
+      } else if (gest === 'down') {
+        if (st.screen === 'home') st.screen = 'quick';
+        else if (st.screen === 'town' || st.screen === 'arena' || st.screen === 'wild') st.screen = 'hub';
+        else st.screen = 'home';
+      }
+    } else if (o === 'watchos') {
+      if (gest === 'up') {
+        if (st.screen === 'home') { st.screen = 'stack'; st.scroll = 0; }
+        else if (st.screen === 'quick') st.screen = 'home';
+        else if (st.screen === 'stack' || st.screen === 'grid') st.scroll = clamp(st.scroll + 0.45, 0, 1);
+      } else if (gest === 'down') {
+        if (st.screen === 'home') st.screen = 'quick';
+        else if (st.screen === 'town') st.screen = 'grid';
+        else st.screen = 'home';
+      }
+    } else if (o === 'radial') {
+      if (gest === 'down') {
+        if (st.screen === 'home') st.screen = 'wheel';
+        else if (st.screen === 'town' || st.screen === 'arena' || st.screen === 'wild') st.screen = 'wheel';
+        else st.screen = 'home';
+      } else if (gest === 'up') {
+        if (st.screen === 'home') st.screen = 'card';
+        else if (st.screen === 'card') st.screen = 'home';
+      } else if (gest === 'left' || gest === 'right') {
+        if (st.screen === 'wheel') st.wheelSel = (st.wheelSel + (gest === 'right' ? 1 : 5)) % 6;
+      }
+    } else if (o === 'evolution') {
+      const tiles = ['trainer', 'party', 'home', 'explore', 'arena'];
+      const idx = tiles.indexOf(st.screen);
+      if (gest === 'left' && idx > 0) st.screen = tiles[idx - 1];
+      else if (gest === 'right' && idx >= 0 && idx < tiles.length - 1) st.screen = tiles[idx + 1];
+      else if (gest === 'up') {
+        if (st.screen === 'home') st.screen = 'card';
+        else if (st.screen === 'explore' || st.screen === 'menu') st.scroll = clamp(st.scroll + 0.45, 0, 1);
+      } else if (gest === 'down') {
+        if (st.screen === 'town') st.screen = 'explore';
+        else st.screen = 'home';
+      }
+    }
+  }
+
+  function applyWatchTap(x, y) {
+    const st = userState;
+    const o = st.opt;
+    if (st.screen === 'home') {
+      if (y < 76 && x > 110 && x < 356) {
+        if (o === 'radial') st.screen = 'wheel';
+        else if (o === 'evolution') { st.screen = 'menu'; st.scroll = 0; }
+        else if (o === 'wearos') { st.screen = 'launcher'; st.scroll = 0; }
+        else if (o === 'watchos') { st.screen = 'grid'; }
+        return;
+      }
+      if (y > 390 && x > 160 && x < 306) {
+        if (o === 'watchos') st.screen = 'grid';
+        else if (o === 'radial') st.screen = 'wheel';
+        return;
+      }
+      if (o === 'watchos' && y >= 65 && y <= 105 && x > 330) {
+        st.screen = 'stack'; st.scroll = 0;
+      }
+    } else if (st.screen === 'hub') {
+      if (y < 220 && x < 233) st.screen = 'wild';
+      else if (y < 220 && x >= 233) { st.screen = 'town'; st.selectedTownSpot = null; }
+      else if (y >= 220 && x < 233) st.screen = 'arena';
+      else if (y >= 220 && x >= 233) st.screen = 'wild';
+    } else if (st.screen === 'town') {
+      if (o === 'radial') {
+        if (y < 200) st.selectedTownSpot = 'Mart';
+        else if (x > 280) st.selectedTownSpot = 'Café';
+        else if (y > 290) st.selectedTownSpot = 'Park';
+        else if (x < 186) st.selectedTownSpot = 'Center';
+      } else {
+        if (y < 220 && x < 233) st.selectedTownSpot = 'Mart';
+        else if (y < 220 && x >= 233) st.selectedTownSpot = 'Café';
+        else if (y >= 220 && x < 233) st.selectedTownSpot = 'Park';
+        else st.selectedTownSpot = 'Center';
+      }
+    } else if (st.screen === 'grid') {
+      if (y >= 376 && y <= 430) {
+        st.gridMode = st.gridMode === 'grid' ? 'list' : 'grid';
+        return;
+      }
+      if (st.gridMode === 'grid') {
+        if (y < 175 && x < 233) st.screen = 'wild';
+        else if (y < 175 && x >= 233) { st.screen = 'town'; st.selectedTownSpot = null; }
+        else if (y < 265 && x < 170) st.screen = 'arena';
+        else if (y < 265 && x < 296) st.screen = 'arena';
+        else if (y < 265) st.screen = 'wild';
+      } else {
+        if (y >= 90 && y < 156) st.screen = 'wild';
+        else if (y >= 156 && y < 222) { st.screen = 'town'; st.selectedTownSpot = null; }
+        else if (y >= 222 && y < 288) st.screen = 'arena';
+        else if (y >= 288) st.screen = 'wild';
+      }
+    } else if (st.screen === 'wheel') {
+      const dx = x - 233, dy = y - 233;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 96) {
+        const target = ['wild', 'town', 'arena', 'party', 'launcher', 'quick'][st.wheelSel];
+        st.screen = target; st.selectedTownSpot = null;
+        return;
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (-90 + i * 60) * Math.PI / 180;
+        if (Math.hypot(x - (233 + Math.cos(a) * 172), y - (233 + Math.sin(a) * 172)) < 48) {
+          st.wheelSel = i;
+          return;
+        }
+      }
+    } else if (st.screen === 'quick') {
+      if (y > 335) { st.screen = 'home'; return; }
+      if (x < 233 && y < 210) st.toggles.bright = !st.toggles.bright;
+      else if (x >= 233 && y < 210) st.toggles.sound = !st.toggles.sound;
+      else if (x < 233) st.toggles.juke = !st.toggles.juke;
+      else st.toggles.steps = !st.toggles.steps;
+    } else if (st.screen === 'explore') {
+      if (y > 165 && y < 255) { st.screen = 'town'; st.selectedTownSpot = null; }
+    }
+  }
+
+  // ---------- Pure-JS Animated GIF89a Encoder ----------
+  // 256-color fixed palette (6x6x6 cube + 24 grays + 16 TamaPoke brand colors) + 32x32x32 LUT
+  function buildGifPalette() {
+    const pal = new Uint8Array(256 * 3);
+    let idx = 0;
+    for (let r = 0; r < 6; r++)
+      for (let g = 0; g < 6; g++)
+        for (let b = 0; b < 6; b++) {
+          pal[idx * 3]     = Math.round(r * 255 / 5);
+          pal[idx * 3 + 1] = Math.round(g * 255 / 5);
+          pal[idx * 3 + 2] = Math.round(b * 255 / 5);
+          idx++;
+        }
+    for (let i = 0; i < 24; i++) {
+      const v = Math.round((i + 1) * 255 / 25);
+      pal[idx * 3] = pal[idx * 3 + 1] = pal[idx * 3 + 2] = v;
+      idx++;
+    }
+    const brand = [
+      [15, 19, 27], [24, 31, 44], [30, 37, 51], [255, 248, 238],
+      [255, 203, 5], [255, 212, 59], [239, 68, 68], [34, 197, 94],
+      [56, 189, 248], [168, 85, 247], [245, 158, 11], [110, 198, 255],
+      [205, 238, 255], [138, 216, 118], [94, 184, 76], [20, 83, 45],
+    ];
+    for (const [r, g, b] of brand) {
+      pal[idx * 3] = r; pal[idx * 3 + 1] = g; pal[idx * 3 + 2] = b;
+      idx++;
+    }
+
+    const lut = new Uint8Array(32768);
+    for (let r5 = 0; r5 < 32; r5++) {
+      const r = (r5 << 3) | (r5 >> 2);
+      for (let g5 = 0; g5 < 32; g5++) {
+        const g = (g5 << 3) | (g5 >> 2);
+        for (let b5 = 0; b5 < 32; b5++) {
+          const b = (b5 << 3) | (b5 >> 2);
+          let best = 0, bestD = 1e9;
+          for (let p = 0; p < 256; p++) {
+            const dr = r - pal[p * 3];
+            const dg = g - pal[p * 3 + 1];
+            const db = b - pal[p * 3 + 2];
+            const d = dr * dr * 2 + dg * dg * 4 + db * db;
+            if (d < bestD) { bestD = d; best = p; if (d === 0) break; }
+          }
+          lut[(r5 << 10) | (g5 << 5) | b5] = best;
+        }
+      }
+    }
+    return { pal, lut };
+  }
+
+  function lzwEncode(indices) {
+    const minCode = 8;
+    const clearCode = 256;
+    const eoiCode = 257;
+    const out = [minCode];
+
+    const sub = new Uint8Array(256);
+    let subLen = 0;
+    let bitBuf = 0, bitCnt = 0;
+
+    function pushByte(b) {
+      sub[subLen++] = b;
+      if (subLen === 255) {
+        out.push(255);
+        for (let i = 0; i < 255; i++) out.push(sub[i]);
+        subLen = 0;
+      }
+    }
+    function writeBits(code, width) {
+      bitBuf |= code << bitCnt;
+      bitCnt += width;
+      while (bitCnt >= 8) {
+        pushByte(bitBuf & 0xff);
+        bitBuf >>= 8;
+        bitCnt -= 8;
+      }
+    }
+
+    // Fast flat hash/trie for (prefix, k) -> code
+    // Max 4096 codes * 256 would be 1MB; instead use open-addressed hash table of size 16384
+    const HASH_SZ = 16384;
+    const keys = new Int32Array(HASH_SZ);
+    const vals = new Int16Array(HASH_SZ);
+    function resetTable() {
+      keys.fill(-1);
+    }
+    resetTable();
+
+    let nextCode = 258;
+    let codeSize = 9;
+    writeBits(clearCode, codeSize);
+
+    let prefix = indices[0];
+    for (let i = 1; i < indices.length; i++) {
+      const k = indices[i];
+      const key = (prefix << 8) | k;
+      let h = ((key * 2654435761) >>> 18) & (HASH_SZ - 1);
+      let found = -1;
+      while (keys[h] !== -1) {
+        if (keys[h] === key) { found = vals[h]; break; }
+        h = (h + 1) & (HASH_SZ - 1);
+      }
+      if (found !== -1) {
+        prefix = found;
+      } else {
+        writeBits(prefix, codeSize);
+        if (nextCode < 4096) {
+          keys[h] = key;
+          vals[h] = nextCode++;
+          if (nextCode > (1 << codeSize) && codeSize < 12) codeSize++;
+        } else {
+          writeBits(clearCode, codeSize);
+          resetTable();
+          nextCode = 258;
+          codeSize = 9;
+        }
+        prefix = k;
+      }
+    }
+    writeBits(prefix, codeSize);
+    writeBits(eoiCode, codeSize);
+    if (bitCnt > 0) pushByte(bitBuf & 0xff);
+    if (subLen > 0) {
+      out.push(subLen);
+      for (let i = 0; i < subLen; i++) out.push(sub[i]);
+    }
+    out.push(0); // block terminator
+    return new Uint8Array(out);
+  }
+
+  function encodeGif(w, h, framesRgba, delayCs, palData) {
+    const chunks = [];
+    const pushBytes = arr => chunks.push(arr instanceof Uint8Array ? arr : new Uint8Array(arr));
+    const pushStr = s => pushBytes([...s].map(c => c.charCodeAt(0)));
+    const pushU16 = v => pushBytes([v & 0xff, (v >> 8) & 0xff]);
+
+    // Header + Logical Screen Descriptor (Global Color Table, 256 colors)
+    pushStr('GIF89a');
+    pushU16(w); pushU16(h);
+    pushBytes([0xF7, 0x00, 0x00]); // GCT=1, 8-bit color res, 256 colors
+    pushBytes(palData.pal);
+
+    // Netscape 2.0 infinite loop extension
+    pushBytes([0x21, 0xFF, 0x0B]);
+    pushStr('NETSCAPE2.0');
+    pushBytes([0x03, 0x01, 0x00, 0x00, 0x00]);
+
+    const indices = new Uint8Array(w * h);
+    const { lut } = palData;
+
+    for (const rgba of framesRgba) {
+      for (let p = 0, j = 0; p < indices.length; p++, j += 4) {
+        const r5 = rgba[j] >> 3;
+        const g5 = rgba[j + 1] >> 3;
+        const b5 = rgba[j + 2] >> 3;
+        indices[p] = lut[(r5 << 10) | (g5 << 5) | b5];
+      }
+      // Graphic Control Extension
+      pushBytes([0x21, 0xF9, 0x04, 0x04, delayCs & 0xff, (delayCs >> 8) & 0xff, 0x00, 0x00]);
+      // Image Descriptor
+      pushBytes([0x2C]);
+      pushU16(0); pushU16(0); pushU16(w); pushU16(h);
+      pushBytes([0x00]);
+      // LZW compressed pixels
+      pushBytes(lzwEncode(indices));
+    }
+
+    pushBytes([0x3B]); // Trailer
+    return new Blob(chunks, { type: 'image/gif' });
+  }
+
+  // ---------- Headless Batch GIF Export (?export=all) ----------
+  const params = new URLSearchParams(location.search);
+  const isExport = params.get('export') === 'all';
+
+  async function runHeadlessExport() {
+    const logEl = document.getElementById('exportLog');
+    logEl.style.display = 'block';
+    const log = msg => {
+      logEl.textContent += msg + '\n';
+      console.log('[export]', msg);
+    };
+
+    try {
+      const palData = buildGifPalette();
+      const off = document.createElement('canvas');
+      const octx = off.getContext('2d', { willReadFrequently: true });
+
+      async function upload(name, blob) {
+        const res = await fetch(`/upload?name=${encodeURIComponent(name)}`, {
+          method: 'POST',
+          body: blob
+        });
+        if (!res.ok) throw new Error(`upload failed for ${name}: ${res.status}`);
+        log(`Uploaded ${name} (${(blob.size / 1024).toFixed(1)} KB)`);
+      }
+
+      // 1. 2x2 Comparison GIF (640x700, 8 fps -> 96 frames = 12s)
+      {
+        const W = 640, H = 700, FPS = 8, N = 96;
+        off.width = W; off.height = H;
+        const frames = [];
+        for (let i = 0; i < N; i++) {
+          const tSec = (i / N) * DURATION;
+          renderCompareFrame(octx, W, H, tSec);
+          frames.push(new Uint8ClampedArray(octx.getImageData(0, 0, W, H).data));
+          if (i === 24) {
+            const pngBlob = await new Promise(r => off.toBlob(r, 'image/png'));
+            await upload('verify_comparison.png', pngBlob);
+          }
+        }
+        const gifBlob = encodeGif(W, H, frames, Math.round(100 / FPS), palData);
+        await upload('tamapoke_ui_comparison.gif', gifBlob);
+      }
+
+      // 2. Individual option GIFs (400x470, 9 fps -> 108 frames = 12s)
+      const singles = [
+        ['wearos',    'opt1_wearos.gif',    true],
+        ['watchos',   'opt2_watchos.gif',   false],
+        ['radial',    'opt3_radial.gif',    false],
+        ['evolution', 'opt4_evolution.gif', false],
+      ];
+      for (const [opt, fname, saveVerify] of singles) {
+        const W = 400, H = 470, FPS = 9, N = 108;
+        off.width = W; off.height = H;
+        const frames = [];
+        for (let i = 0; i < N; i++) {
+          const tSec = (i / N) * DURATION;
+          renderSingleFrame(octx, W, H, opt, tSec, null);
+          frames.push(new Uint8ClampedArray(octx.getImageData(0, 0, W, H).data));
+          if (saveVerify && i === 32) {
+            const pngBlob = await new Promise(r => off.toBlob(r, 'image/png'));
+            await upload('verify_opt1.png', pngBlob);
+          }
+        }
+        const gifBlob = encodeGif(W, H, frames, Math.round(100 / FPS), palData);
+        await upload(fname, gifBlob);
+      }
+
+      await fetch('/done', { method: 'POST', body: 'OK' });
+      log('ALL DONE');
+    } catch (err) {
+      log('ERROR: ' + (err && err.stack ? err.stack : err));
+      await fetch('/done', { method: 'POST', body: 'ERR:' + err });
+    }
+  }
+
+  // ---------- Interactive UI Wiring ----------
+  const stage = document.getElementById('stage');
+  const sctx = stage.getContext('2d');
+  let activeView = 'wearos';
+  let mode = 'movie'; // 'movie' | 'try'
+  let playing = true;
+  let speed = 1;
+  let simTime = 0;
+  let lastTs = performance.now();
+
+  function updateInfoPanel() {
+    const m = OPTION_META[activeView];
+    const el = document.getElementById('infoPanel');
+    el.innerHTML = `
+      <h2>${m.title}</h2>
+      <p>${m.summary}</p>
+      <div class="pill-row">${m.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
+      <h3>Gesture & Navigation Map</h3>
+      <ul>${m.gestures.map(g => `<li>${g}</li>`).join('')}</ul>
+      <h3>Key Strengths</h3>
+      <ul>${m.pros.map(p => `<li>${p}</li>`).join('')}</ul>
+    `;
+  }
+
+  function resizeStage() {
+    if (activeView === 'compare') {
+      stage.width = 760;
+      stage.height = 820;
+    } else {
+      stage.width = 520;
+      stage.height = 576;
+    }
+  }
+
+  function setView(v) {
+    activeView = v;
+    document.querySelectorAll('#optionTabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+    if (v !== 'compare') userState = defaultState(v);
+    if (v === 'compare' && mode === 'try') setMode('movie');
+    resizeStage();
+    updateInfoPanel();
+  }
+
+  function setMode(m) {
+    mode = m;
+    if (m === 'try' && activeView === 'compare') setView('wearos');
+    document.getElementById('btnModeMovie').classList.toggle('active', m === 'movie');
+    document.getElementById('btnModeTry').classList.toggle('active', m === 'try');
+    document.getElementById('movieBar').style.display = m === 'movie' ? 'flex' : 'none';
+    document.getElementById('tryHelpers').style.display = m === 'try' ? 'flex' : 'none';
+  }
+
+  document.querySelectorAll('#optionTabs button').forEach(btn => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+  document.getElementById('btnModeMovie').addEventListener('click', () => setMode('movie'));
+  document.getElementById('btnModeTry').addEventListener('click', () => setMode('try'));
+  document.getElementById('btnPlayPause').addEventListener('click', () => {
+    playing = !playing;
+    document.getElementById('btnPlayPause').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  });
+  document.getElementById('btnRestart').addEventListener('click', () => { simTime = 0; });
+  document.getElementById('timeSlider').addEventListener('input', e => {
+    simTime = (Number(e.target.value) / 1200) * DURATION;
+  });
+  document.querySelectorAll('button.spd').forEach(btn => {
+    btn.addEventListener('click', () => {
+      speed = Number(btn.dataset.spd);
+      document.querySelectorAll('button.spd').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+  document.querySelectorAll('#tryHelpers button').forEach(btn => {
+    btn.addEventListener('click', () => applyGesture(btn.dataset.gest));
+  });
+
+  // WebM Export via MediaRecorder
+  document.getElementById('btnRecord').addEventListener('click', () => {
+    if (typeof stage.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
+      alert('MediaRecorder is not supported in this browser.');
+      return;
+    }
+    setMode('movie');
+    simTime = 0;
+    playing = true;
+    const stream = stage.captureStream(30);
+    const rec = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks = [];
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tamapoke_${activeView}.webm`;
+      a.click();
+      document.getElementById('btnRecord').textContent = '⬇ Export WebM';
+    };
+    rec.start();
+    document.getElementById('btnRecord').textContent = '● Recording 12s...';
+    setTimeout(() => rec.stop(), (DURATION / speed) * 1000);
+  });
+
+  // Pointer drag / tap on the 466x466 watch display
+  let dragStart = null;
+  function toWatchCoords(ev) {
+    const rect = stage.getBoundingClientRect();
+    const cx = (ev.clientX - rect.left) * (stage.width / rect.width);
+    const cy = (ev.clientY - rect.top) * (stage.height / rect.height);
+    const size = Math.min(stage.width - 28, stage.height - 96);
+    const ox = (stage.width - size) / 2;
+    const oy = 46;
+    return { x: (cx - ox) * (466 / size), y: (cy - oy) * (466 / size) };
+  }
+  stage.addEventListener('pointerdown', ev => {
+    if (mode !== 'try' || activeView === 'compare') return;
+    dragStart = toWatchCoords(ev);
+    stage.setPointerCapture(ev.pointerId);
+  });
+  stage.addEventListener('pointerup', ev => {
+    if (!dragStart) return;
+    const end = toWatchCoords(ev);
+    const dx = end.x - dragStart.x;
+    const dy = end.y - dragStart.y;
+    dragStart = null;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      applyGesture(dx > 0 ? 'left' : 'right');
+    } else if (Math.abs(dy) > 55 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+      applyGesture(dy > 0 ? 'down' : 'up');
+    } else if (Math.hypot(dx, dy) < 25) {
+      applyWatchTap(end.x, end.y);
+    }
+  });
+
+  function tick(ts) {
+    const dt = (ts - lastTs) / 1000;
+    lastTs = ts;
+    if (mode === 'movie' && playing) {
+      simTime = (simTime + dt * speed) % DURATION;
+      document.getElementById('timeSlider').value = Math.round((simTime / DURATION) * 1200);
+      document.getElementById('timeLabel').textContent = `${simTime.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+    }
+    if (activeView === 'compare') {
+      renderCompareFrame(sctx, stage.width, stage.height, simTime);
+    } else {
+      renderSingleFrame(sctx, stage.width, stage.height, activeView, simTime, mode === 'try' ? userState : null);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  resizeStage();
+  updateInfoPanel();
+  if (isExport) {
+    runHeadlessExport();
+  } else {
+    requestAnimationFrame(tick);
+  }
+})();
+</script>
+</body>
+</html>
