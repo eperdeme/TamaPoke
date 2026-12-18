@@ -24,6 +24,9 @@ extern bool cardOpen, galleryOpen, clockOpen, kbOpen, menuOpen, partyOpen, party
 extern bool trainOpen, movePickOpen, battleOpen, gymOpen, playerOpen, medalsOpen;
 extern bool evoPickOpen;
 extern bool exploreOpen;
+extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen, expedTab;
+extern uint8_t townView;
+void startFishing();
 extern uint8_t cardPage;
 extern uint8_t partyDetail, boxDetail;
 extern bool boxOpen, releaseConfirm;
@@ -45,6 +48,9 @@ static void clearAll(){
   trainOpen=movePickOpen=battleOpen=gymOpen=playerOpen=medalsOpen=false;
   evoPickOpen=false;
   exploreOpen=false;
+  teamOpen=worldOpen=quickOpen=townOpen=arenaOpen=towerOpen=raidOpen=fishOpen=false;
+  expedTab=false;
+  townView=0;
   boxOpen=releaseConfirm=false;
   bagOpen=false;
   gameOpen=sackOpen=spdOpen=memoOpen=jukeOpen=false;
@@ -84,6 +90,18 @@ int main(){
   while (pet.hasLearnOffer()) pet.declineLearn();
   evoPickOpen=true; check("evopick");
   clearAll(); exploreOpen=true;  check("explore");
+  clearAll(); exploreOpen=true; expedTab=true; check("exped");
+  clearAll(); teamOpen=true;     check("team");
+  clearAll(); worldOpen=true;    check("world");
+  clearAll(); quickOpen=true;    check("quick");
+  for (uint8_t tv = 0; tv < 5; tv++) {
+    clearAll(); townOpen=true; townView=tv;
+    char n[16]; snprintf(n,sizeof(n),"town%u",tv); check(n);
+  }
+  clearAll(); arenaOpen=true;    check("arena");
+  clearAll(); towerOpen=true;    check("tower");
+  clearAll(); raidOpen=true;     check("raid");
+  clearAll(); startFishing();    check("fish");
   clearAll(); gymOpen=true;      check("gyms");
   clearAll(); playerOpen=true;   check("player");
   clearAll(); menuOpen=true;     check("menu");
@@ -142,6 +160,14 @@ int main(){
   clearAll(); menuOpen=true;        crumbIs("menu");
   clearAll(); partyOpen=true;       crumbIs("party");
   clearAll(); exploreOpen=true;     crumbIs("explore");
+  clearAll(); teamOpen=true;        crumbIs("team");
+  clearAll(); worldOpen=true;       crumbIs("world");
+  clearAll(); quickOpen=true;       crumbIs("quick");
+  clearAll(); townOpen=true;        crumbIs("town");
+  clearAll(); arenaOpen=true;       crumbIs("arena");
+  clearAll(); towerOpen=true;       crumbIs("tower");
+  clearAll(); raidOpen=true;        crumbIs("raid");
+  clearAll(); startFishing();       crumbIs("fish");
   clearAll(); gymOpen=true;         crumbIs("gym");
   clearAll(); playerOpen=true;      crumbIs("player");
   clearAll(); medalsOpen=true;      crumbIs("medals");

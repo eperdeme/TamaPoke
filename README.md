@@ -136,6 +136,22 @@ until you actually raise it.
 |---|---|---|---|---|
 | <img src="docs/screens/jukebox.png" width="180"> | <img src="docs/screens/dance.png" width="180"> | <img src="docs/screens/steps.png" width="180"> | <img src="docs/screens/settings.png" width="180"> | <img src="docs/screens/game.png" width="180"> |
 
+### Navigation, hubs & quick controls
+
+| Team hub | World hub | Launcher menu | Quick controls |
+|---|---|---|---|
+| <img src="docs/screens/team.png" width="180"> | <img src="docs/screens/world.png" width="180"> | <img src="docs/screens/menu.png" width="180"> | <img src="docs/screens/quick.png" width="180"> |
+
+### Town, expeditions & challenges
+
+| Expedition | TamaPoke Town | Poke Mart | Pokemon Cafe | Park |
+|---|---|---|---|---|
+| <img src="docs/screens/exped.png" width="160"> | <img src="docs/screens/town.png" width="160"> | <img src="docs/screens/mart.png" width="160"> | <img src="docs/screens/cafe.png" width="160"> | <img src="docs/screens/park.png" width="160"> |
+
+| Pokemon Center | Battle Arena | Battle Tower | Den Raid |
+|---|---|---|---|
+| <img src="docs/screens/center.png" width="180"> | <img src="docs/screens/arena.png" width="180"> | <img src="docs/screens/tower.png" width="180"> | <img src="docs/screens/raid.png" width="180"> |
+
 ## Status
 
 Running on hardware. Implemented: 1025 species + shinies animated from microSD, full

@@ -232,8 +232,16 @@ static void waitMusic(uint8_t music) {
 }
 
 static void battleWorkflow(const Case &test, Collection &preserved, const char *sound) {
-  onSwipe(-1); onSwipe(-1);
-  require(gymOpen && gymPick, "gym chooser was not reached through the swipe handler");
+  extern bool worldOpen, arenaOpen;
+  void uiHubCardRect(int idx, int *x, int *y, int *w, int *h);
+  int hx, hy, hw, hh;
+  onSwipe(-1);
+  require(worldOpen, "WORLD hub was not reached from main");
+  uiHubCardRect(2, &hx, &hy, &hw, &hh);
+  click(hx + hw / 2, hy + hh / 2);
+  require(arenaOpen, "ARENA was not reached from WORLD");
+  click(233, 134);
+  require(gymOpen && gymPick, "gym chooser was not reached through ARENA");
   click(uiRegionRowX(), uiRegionRowCenterY(0));
   require(gymOpen && !gymPick && gymRegion == 0, "Kanto selection did not reach the gym ladder");
   if (test.hard) click(233, GYMDIF_Y + GYMDIF_H / 2);
@@ -249,8 +257,13 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     click(PICK_GO_X + PICK_BTN_W / 2, PICK_GO_Y + PICK_BTN_H / 2);
   } else {
     click(PICK_BACK_X + PICK_BTN_W / 2, PICK_GO_Y + PICK_BTN_H / 2);
-    onSwipe(1);
-    require(exploreOpen, "Explore was not reached through the swipe handler");
+    onSwipeV(1);
+    onSwipeV(1);
+    onSwipeV(1);
+    require(worldOpen, "back gestures did not return to WORLD hub");
+    uiHubCardRect(0, &hx, &hy, &hw, &hh);
+    click(hx + hw / 2, hy + hh / 2);
+    require(exploreOpen, "Explore was not reached from WORLD");
     if (test.ending == Ending::Loss) click(233, EXPLORE_DIF_Y + EXPLORE_DIF_H / 2);
     click(EXPLORE_BTN_X + EXPLORE_BTN_W / 2, EXPLORE_BTN_Y + EXPLORE_BTN_H / 2);
   }

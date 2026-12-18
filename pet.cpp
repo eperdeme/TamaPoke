@@ -1,4 +1,5 @@
 #include "pet.h"
+#include "world.h"
 #include "avatars.h"
 #include "dex.h"
 #include "moves.h"
@@ -196,7 +197,7 @@ static constexpr size_t PLAYER_DEX_BYTES = (DEX_COUNT + 7) / 8;
 // the signal to raise PLAYER_CAP, not to trim the record.
 static constexpr size_t PLAYER_MAX =
     PLAYER_FIXED + 6 * PLAYER_DEX_BYTES + 4 * (GYM_REGIONS - 1) +
-    2 * REGION_COUNT + 12 /* trainerName */ + CKPT_CRC;
+    2 * REGION_COUNT + 12 /* trainerName */ + WORLD_RECORD_BYTES + CKPT_CRC;
 static_assert(PLAYER_MAX <= PLAYER_CAP, "raise PLAYER_CAP for the player record");
 
 // A bounds-checked cursor over the variable tail of a blob. Overrunning sets
@@ -258,6 +259,9 @@ bool Pet::savePlayerSnapshot() {
   cur.put(dexShinyCaught, sizeof(dexShinyCaught));
   cur.put(dexCaught, sizeof(dexCaught));
   cur.put(dexHatchedShiny, sizeof(dexHatchedShiny));
+  uint8_t worldBlk[WORLD_RECORD_BYTES];
+  uint16_t worldBytes = worldEncode(worldBlk, sizeof(worldBlk));
+  if (worldBytes) cur.put(worldBlk, worldBytes);
   if (cur.bad) {   // PLAYER_MAX static_asserts this cannot happen; say so if it does
     Serial.println("save: player record does not fit PLAYER_CAP");
     free(buf);
@@ -369,6 +373,15 @@ bool Pet::loadPlayerSnapshot() {
   if (!cur.bad && cur.at + dexBytes <= body) cur.take(dexShinyCaught, sizeof(dexShinyCaught), dexBytes);
   if (!cur.bad && cur.at + dexBytes <= body) cur.take(dexCaught, sizeof(dexCaught), dexBytes);
   if (!cur.bad && cur.at + dexBytes <= body) cur.take(dexHatchedShiny, sizeof(dexHatchedShiny), dexBytes);
+  worldReset();
+  if (!cur.bad && cur.at + 6 <= body && ckptRd32(buf + cur.at) == WORLD_MAGIC) {
+    uint16_t wlen = ckptRd16(buf + cur.at + 4);
+    cur.at += 6;
+    if (cur.at + wlen <= body) {
+      worldDecode(buf + cur.at, wlen);
+      cur.at += wlen;
+    }
+  }
   free(buf);
 
   // REGION_ALL is the LAST entry of the table and is stored RAW, so a save from
@@ -395,6 +408,7 @@ void Pet::begin() {
     Serial.println("save: NVS namespace would not open -- NOTHING WILL BE SAVED");
   saveGeneration = 0;
   playerGeneration = 0;
+  worldReset();
   // Zeroed BEFORE the branch below, not inside load(): getBytes() leaves its
   // destination untouched when the key is missing, and the fresh-install path
   // returns without ever calling load(). Without this a begin() after a factory

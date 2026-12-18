@@ -198,6 +198,7 @@ uint8_t preEvolutions(int16_t dex, int16_t *out, uint8_t max);
 // bitten five separate times by a width chosen for the current size of the dex.
 extern uint16_t gRegionArt;
 static_assert(REGION_COUNT <= 16, "gRegionArt needs a bit per region");
+void worldReset();
 
 // Is this region playable? REGION_ALL is available while ANY real region is --
 // it is the mixed pool and must not vanish because one pack is missing.
@@ -590,6 +591,7 @@ public:
   // back over the wipe is the job of saveInhibited in the sketch, next to the
   // flush hooks that are the actual risk -- one guard, where the callers are.
   bool factoryReset() {
+    worldReset();
     resetArm();
     if (!resetArmed() || !resetRecover()) {
       saveFailures = 3;

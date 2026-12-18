@@ -34,6 +34,8 @@ struct Combatant {
 
 void combatantFromPet(Combatant &c, const Pet &p, uint8_t levelCap = 0);
 void combatantFromParty(Combatant &c, const PartyMon &m);
+void combatantFromPetLevel(Combatant &c, const Pet &p, uint8_t exactLevel);
+void combatantFromPartyLevel(Combatant &c, const PartyMon &m, uint8_t exactLevel);
 
 // What one action did, so the UI can narrate it without recomputing anything.
 struct TurnLog {

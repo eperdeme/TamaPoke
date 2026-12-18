@@ -9,7 +9,7 @@ enum Lang : uint8_t { LANG_ES = 0, LANG_EN, LANG_FR, LANG_DE, LANG_IT, LANG_PT, 
 extern Lang gLang;  // idioma activo (definido en i18n.cpp)
 
 // IDs de cadena. El orden debe coincidir con la tabla STRINGS de i18n.cpp.
-enum StrId : uint8_t {
+enum StrId : uint16_t {
   // estado del bicho (statusMsg)
   S_EVOLVING, S_EATING, S_LIKES, S_HUNGRY, S_NEEDS_BATH,
   S_EXHAUSTED, S_SAD, S_CHUBBY, S_IS_SHINY, S_HAPPY,
@@ -195,6 +195,12 @@ enum StrId : uint8_t {
   S_STEP_ON,        // GAME page: step counter enabled toggle
   S_STEP_OFF,       // GAME page: step counter disabled toggle
   S_STEP_GOAL_FMT,  // status toast when a step milestone pays
+  S_TEAM, S_WORLD, S_TOWN, S_ARENA, S_TOWER, S_DEN_RAID, S_EXPED,
+  S_MART, S_CAFE, S_PARK, S_CENTER, S_COINS_FMT, S_REMATCH, S_DEAL, S_FISHING,
+  S_EXPED_COAST, S_EXPED_FOREST, S_EXPED_VOLCANO, S_EXPED_RUINS, S_EXPED_START, S_EXPED_CLAIM,
+  S_FLV_SPICY, S_FLV_DRY, S_FLV_SWEET, S_FLV_BITTER, S_FLV_SOUR,
+  S_NURSE_HEAL, S_FREE, S_QUICK, S_MORE, S_TOP,
+  S_FLOOR_FMT, S_CHALLENGE, S_STAGE_FMT, S_CATCH_BOSS, S_CAST, S_REEL,
   STR_COUNT
 };
 
