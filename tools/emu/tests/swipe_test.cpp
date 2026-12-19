@@ -108,12 +108,26 @@ int main(){
     m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=20; party.replaceAt(i,m); }
   for (int i=0;i<BOX_SLOTS;i++){ PartyMon m; m.dex=1+i%DEX_COUNT; m.level=20;
     m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=20; party.box[i]=m; }
+  party.boxSave();
 
   clearAll(); cardOpen=true;                      check("card",     &cardOpen,     &cardPage);
   clearAll(); gymOpen=true; gymPick=false;        check("gyms",     &gymOpen,      &gymPage);
   clearAll(); playerOpen=true;                    check("player",   &playerOpen,   &playerPage);
   clearAll(); medalsOpen=true;                    check("medals",   &medalsOpen,   &medalsPage);
-  clearAll(); partyOpen=true; boxOpen=true;       check("box",      &boxOpen,      &boxPage);
+  clearAll(); partyOpen=true; boxOpen=true;
+  {
+    const uint8_t last = uiRimPages() - 1;
+    if (uiRimPages() != BOX_SLOTS / 6) { printf("FAIL box full pages (%u)\n", uiRimPages()); bad++; }
+    boxPage = 0;
+    onRim(1);
+    if (!boxOpen || boxPage != 1) { printf("FAIL box rim forward (%u)\n", boxPage); bad++; }
+    boxPage = 0;
+    onRim(-1);
+    if (!boxOpen || boxPage != last) { printf("FAIL box rim backward wrap (%u of %u)\n", boxPage, last); bad++; }
+    onRim(1);
+    if (!boxOpen || boxPage != 0) { printf("FAIL box rim forward wrap (%u)\n", boxPage); bad++; }
+    printf("PASS  %-10s pages on the rim and wraps 1 <-> %u\n", "box", last + 1);
+  }
   {
     const uint8_t last = uiRimPages() - 1;
     boxPage = 0;
@@ -132,6 +146,30 @@ int main(){
     onSwipeV(1);
     if (boxOpen) { printf("FAIL box BACK\n"); bad++; }
     printf("PASS box grouped navigation and BACK exercised\n");
+  }
+  {
+    for (int i = 0; i < BOX_SLOTS; i++) party.box[i] = PartyMon();
+    for (int i = 0; i < 8; i++) {
+      PartyMon m; m.dex = 1 + i; m.level = 20;
+      m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
+      party.box[i] = m;
+    }
+    party.boxSave();
+    clearAll(); partyOpen = true; boxOpen = true; boxPage = 0;
+    if (uiRimPages() != 2) { printf("FAIL box truncated pages for 8 mons (%u)\n", uiRimPages()); bad++; }
+    onRim(-1);
+    if (!boxOpen || boxPage != 1) { printf("FAIL box truncated wrap 0->1 (%u)\n", boxPage); bad++; }
+    onRim(1);
+    if (!boxOpen || boxPage != 0) { printf("FAIL box truncated wrap 1->0 (%u)\n", boxPage); bad++; }
+    party.box[6] = PartyMon();
+    party.box[7] = PartyMon();
+    party.boxSave();
+    if (uiRimPages() != 1) { printf("FAIL box truncated pages for 6 mons (%u)\n", uiRimPages()); bad++; }
+    onRim(1);
+    if (!boxOpen || boxPage != 0) { printf("FAIL box single page rim fwd (%u)\n", boxPage); bad++; }
+    onRim(-1);
+    if (!boxOpen || boxPage != 0) { printf("FAIL box single page rim back (%u)\n", boxPage); bad++; }
+    printf("PASS box truncated page count and wrapping verified\n");
   }
   clearAll(); movePickOpen=true; movePickParty=0; movePickSlot=0;
                                                   check("movepick", &movePickOpen, &movePickPage);

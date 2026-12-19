@@ -576,6 +576,8 @@ void leaveMemo();
 void quizOptRect(int i, int *x, int *y, int *w, int *h);
 int quizOptAt(int16_t x, int16_t y);
 uint16_t boxSlotFor(uint16_t visual);
+uint8_t boxPages();
+uint8_t boxSyncPage();
 bool boxHubHold(int16_t x, int16_t y);
 void boxJumpRect(int dir, int *x, int *y, int *w, int *h);
 const char *boxSortName();
@@ -2763,6 +2765,7 @@ bool monSheetConfirmTap(int16_t x, int16_t y, bool fromBox) {
     boxSwapFrom = 0;
     boxSel = 0;
     releaseConfirm = false;
+    if (fromBox) boxSyncPage();
     sfxPlay(SFX_BYE);
     return true;
   }
@@ -5141,7 +5144,7 @@ static uint8_t *uiRimTarget(uint8_t *pages) {
     case SCR_PLAYER:  p = &playerPage;  n = PLAYER_PAGES; break;
     case SCR_MEDALS:  p = &medalsPage;  n = MEDALS_PAGES; break;
     case SCR_BOX:
-      if (!boxJumpOpen) { p = &boxPage; n = BOX_SLOTS / BOX_PER_PAGE; }
+      if (!boxJumpOpen) { n = boxSyncPage(); p = &boxPage; }
       break;
     case SCR_BAGSCR:  p = &bagPage;     n = bagPages(); break;
     case SCR_CARD:    p = &cardPage;    n = CARD_PAGES; break;
@@ -5208,8 +5211,13 @@ void onRim(int dir) {
   uint8_t *p = uiRimTarget(&n);
   if (!p || n < 2) return;
   int v = (int)(*p) + dir;
-  if (v < 0) v = 0;
-  if (v >= n) v = n - 1;          // CLAMPS: the rim can never close a screen
+  if (uiCurrentScreen() == SCR_BOX) {
+    v %= (int)n;
+    if (v < 0) v += (int)n;       // WRAPS: 1 <-> N across active box pages
+  } else {
+    if (v < 0) v = 0;
+    if (v >= n) v = n - 1;        // CLAMPS: the rim can never close a screen
+  }
   if (v == (int)(*p)) return;
   *p = (uint8_t)v;
   if (uiCurrentScreen() == SCR_GALLERY) galleryDirty = true;
@@ -11372,7 +11380,7 @@ static bool boxSortAfter(uint16_t a, uint16_t b) {
 // is how a creature gets overwritten.
 uint16_t boxSlotFor(uint16_t visual) {
   if (visual >= BOX_SLOTS) return 0;
-  if (boxSort == BSORT_SLOT || !party.box.data()) return visual;
+  if (!party.box.data()) return visual;
   static uint16_t order[BOX_SLOTS];
   static uint32_t revision = 0;
   static uint8_t mode = BSORT_COUNT;
@@ -11387,6 +11395,26 @@ uint16_t boxSlotFor(uint16_t visual) {
     revision = party.revision();
   }
   return order[visual];
+}
+
+uint8_t boxPages() {
+  const uint16_t maxPages = BOX_SLOTS / BOX_PER_PAGE;
+  if (!party.box.data()) return 1;
+  uint16_t c = party.boxCount();
+  bool needEmpty = boxSwapFrom > 0 && boxSwapFrom <= PARTY_SLOTS &&
+                   !party.slots[boxSwapFrom - 1].empty();
+  uint16_t slotsShown = needEmpty ? (c < BOX_SLOTS ? (uint16_t)(c + 1) : (uint16_t)BOX_SLOTS)
+                                  : (c ? c : 1);
+  uint16_t pages = (slotsShown + BOX_PER_PAGE - 1) / BOX_PER_PAGE;
+  if (pages < 1) pages = 1;
+  if (pages > maxPages) pages = maxPages;
+  return (uint8_t)pages;
+}
+
+uint8_t boxSyncPage() {
+  uint8_t n = boxPages();
+  if (boxPage >= n) boxPage = (uint8_t)(n - 1);
+  return n;
 }
 
 const char *boxSortName() {
@@ -11413,6 +11441,7 @@ void boxJumpRect(int dir, int *x, int *y, int *w, int *h) {
 }
 
 void renderBox() {
+  const uint8_t pages = boxSyncPage();
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   char head[32];
@@ -11425,7 +11454,7 @@ void renderBox() {
   if (boxJumpOpen) {
     char pg[12];
     snprintf(pg, sizeof(pg), "%u/%u", (unsigned)(boxPage + 1),
-             (unsigned)(BOX_SLOTS / BOX_PER_PAGE));
+             (unsigned)pages);
     gfx->setCursor(CX - (int)strlen(pg) * 6, 86);
     gfx->print(pg);
     for (int dir = -1; dir <= 1; dir += 2) {
@@ -11462,7 +11491,7 @@ void renderBox() {
     // do twice over.
     char pg[12];
     snprintf(pg, sizeof(pg), "%u/%u", (unsigned)(boxPage + 1),
-             (unsigned)(BOX_SLOTS / BOX_PER_PAGE));
+             (unsigned)pages);
     drawPartyHub(pg, boxSortName(), boxSwapFrom != 0);
   }
   gfx->setTextColor(UI_INK_SOFT);
@@ -11478,13 +11507,14 @@ void renderBox() {
 
 void boxTap(int16_t x, int16_t y) {
   if (!party.box.data()) { boxOpen = false; boxDetail = 0; sfxPlay(SFX_DENY); return; }
+  const uint8_t pages = boxSyncPage();
   if (boxJumpOpen) {
     for (int dir = -1; dir <= 1; dir += 2) {
       int bx, by, w, h;
       boxJumpRect(dir, &bx, &by, &w, &h);
       if (x < bx || x >= bx + w || y < by || y >= by + h) continue;
       int page = (int)boxPage + dir * 10;
-      const int last = BOX_SLOTS / BOX_PER_PAGE - 1;
+      const int last = (int)pages - 1;
       boxPage = (uint8_t)(page < 0 ? 0 : page > last ? last : page);
       sfxPlay(SFX_TAP);
       return;
@@ -11507,6 +11537,7 @@ void boxTap(int16_t x, int16_t y) {
       if (!party.swapPartyBox((uint8_t)free, boxDetail - 1)) { sfxPlay(SFX_DENY); return; }
       boxDetail = 0;
       boxSel = 0;
+      boxSyncPage();
       sfxPlay(SFX_MEDAL);
       return;
     }
@@ -11549,6 +11580,7 @@ void boxTap(int16_t x, int16_t y) {
       if (!party.swapPartyBox(boxSwapFrom - 1, idx)) { sfxPlay(SFX_DENY); return; }
       boxSwapFrom = 0;
       boxSel = 0;
+      boxSyncPage();
       sfxPlay(SFX_MEDAL);
       return;
     }
