@@ -34,7 +34,16 @@ extern Pet pet;
 extern bool cardOpen, galleryOpen, clockOpen, kbOpen, menuOpen, partyOpen, partyPick;
 extern bool trainOpen, movePickOpen, battleOpen, gymOpen, playerOpen, medalsOpen, boxOpen, pickOpen;
 extern bool exploreOpen;
+extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen, expedTab;
+extern uint8_t townView, cafePage, menuPage, btlSwitchPage, btlMenu, btlSquadN, btlSquadAt, pickRegion;
+extern Combatant btlYou, btlSquad[];
 extern bool btlWild;
+bool uiOnRim(int16_t x, int16_t y);
+void uiHubCardRect(int idx, int *x, int *y, int *w, int *h);
+void pickCellRect(int i, int *x, int *y, int *w, int *h);
+void btlCellDrawRect(int i, int *x, int *y, int *w, int *h);
+void battleTap(int16_t x, int16_t y);
+void startTrainerBattle(uint8_t idx, bool hard);
 extern uint8_t medalsPage, cardPage, gymPage, playerPage, movePickPage, boxPage, pickPage, partyDetail;
 extern uint8_t galleryPage; extern bool galleryDirty; extern uint8_t galleryDetail;
 extern uint8_t galleryRegion;
@@ -64,6 +73,9 @@ static void clearAll(){
   cardOpen=galleryOpen=clockOpen=kbOpen=menuOpen=partyOpen=partyPick=false;
   trainOpen=movePickOpen=battleOpen=gymOpen=playerOpen=medalsOpen=boxOpen=pickOpen=false;
   exploreOpen=false;
+  teamOpen=worldOpen=quickOpen=townOpen=arenaOpen=towerOpen=raidOpen=fishOpen=expedTab=false;
+  townView=cafePage=menuPage=btlSwitchPage=btlMenu=0;
+  pickPage=boxPage=gymPage=playerPage=medalsPage=cardPage=0;
   bagOpen=false;
   partyDetail=0; boxSel=boxSwapFrom=0; boxJumpOpen=false;
 }
@@ -235,57 +247,75 @@ int main(){
     for (int i = 0; i <= right; i++) {
       uiTileGo(i);
       onSwipeV(1);
-      if (uiCurrentScreen() != scr[home]) badBack++;
+      if (i == home) {
+        if (!quickOpen || strcmp(SCREEN_NAME[uiCurrentScreen()], "quick")) badBack++;
+        quickOpen = false;
+      } else if (uiCurrentScreen() != scr[home]) {
+        badBack++;
+      }
     }
-    if (badBack) { printf("FAIL  tiles      %d tiles do not return home on down\n", badBack); bad++; }
-    else printf("PASS  %-10s swipe down returns home from every tile\n", "tiles");
+    if (badBack) { printf("FAIL  tiles      %d tiles do not answer down correctly\n", badBack); bad++; }
+    else printf("PASS  %-10s swipe down returns home from wings and opens quick from main\n", "tiles");
   }
 
-  // Opening either screen must land on the REGION CHOOSER, not on whichever
-  // region happened to be set last. Without it the Johto and Hoenn content is
-  // built, reachable only by an invisible gesture, and so looks absent.
-  // The left side, in order: the team beside the pet, then the creature's own
-  // screen (opening on TODAY's checklist, the rim turning to its medals), then
-  // the trainer card at the end.
+  // Option 1: 3-tile carousel (TEAM · MAIN · WORLD), Wear-OS launcher, Quick controls,
+  // Cafe rim paging, right-flank uiOnRim, 6-Pokemon battle switch paging, and pick order.
   {
+    int hx, hy, hw, hh;
     clearAll();
     onSwipe(1);
-    const bool p1 = partyOpen;
-    onSwipe(1);
+    if (!teamOpen) { printf("FAIL  team       swipe right from main did not open TEAM tile\n"); bad++; }
+    else printf("PASS  %-10s opens left of main\n", "team");
+
+    uiHubCardRect(3, &hx, &hy, &hw, &hh);
+    onTap((int16_t)(hx + hw / 2), (int16_t)(hy + hh / 2));
     const bool p2 = medalsOpen && medalsPage == 0;
     onRim(1);
     const bool p2b = medalsOpen && medalsPage == 1;
-    onSwipe(1);
+    onSwipeV(1);
+    if (!p2 || !p2b || !teamOpen || medalsOpen) {
+      printf("FAIL  medals     TEAM -> MEDALS rim & back flow failed\n"); bad++;
+    } else printf("PASS  %-10s opens from TEAM, pages on rim, and returns on swipe down\n", "medals");
+
+    uiHubCardRect(2, &hx, &hy, &hw, &hh);
+    onTap((int16_t)(hx + hw / 2), (int16_t)(hy + hh / 2));
     const bool p3 = playerOpen;
-    if (!p1 || !p2 || !p2b || !p3) {
-      printf("FAIL  medals     left side is not PARTY, MEDALS (today, then medals), PLAYER (%d%d%d%d)\n", p1, p2, p2b, p3); bad++;
-    } else printf("PASS  %-10s left side is PARTY, MEDALS (today first, rim to medals), PLAYER\n", "medals");
-    onSwipe(-1);
-    if (!medalsOpen || medalsPage != 0) {
-      printf("FAIL  medals     reopening did not return to today\n"); bad++;
-    } else printf("PASS  %-10s reopening starts on today\n", "medals");
-    onTap(233, 233);
-    if (medalsOpen || strcmp(SCREEN_NAME[uiCurrentScreen()], "main")) {
-      printf("FAIL  medals     tapping did not return to the pet\n"); bad++;
-    } else printf("PASS  %-10s tapping returns to the pet\n", "medals");
+    onSwipeV(1);
+    if (!p3 || !teamOpen || playerOpen) {
+      printf("FAIL  player     TEAM -> PLAYER & back flow failed\n"); bad++;
+    } else printf("PASS  %-10s opens from TEAM and returns on swipe down\n", "player");
+
+    uiHubCardRect(0, &hx, &hy, &hw, &hh);
+    onTap((int16_t)(hx + hw / 2), (int16_t)(hy + hh / 2));
+    const bool p1 = partyOpen;
+    onSwipeV(1);
+    if (!p1 || !teamOpen || partyOpen) {
+      printf("FAIL  party      TEAM -> PARTY & back flow failed\n"); bad++;
+    } else printf("PASS  %-10s opens from TEAM and returns on swipe down\n", "party");
   }
 
   {
-    clearAll();
-    onSwipe(-1);                       // the first world-facing stop is Explore
-    if (!exploreOpen) { printf("FAIL  explore    is not beside the main screen\n"); bad++; }
-    else printf("PASS  %-10s is beside the main screen\n", "explore");
-    onTap(233, 334);                    // the large Explore action
-    if (!battleOpen || !btlWild || exploreOpen) {
-      printf("FAIL  explore    its primary action does not start a wild battle\n"); bad++;
-    } else printf("PASS  %-10s starts a wild battle from its primary action\n", "explore");
+    int hx, hy, hw, hh;
     clearAll();
     onSwipe(-1);
-    onSwipe(-1);                       // Gyms follows Explore
-    if (!gymOpen || !gymPick) { printf("FAIL  gyms       does not open on the region chooser\n"); bad++; }
-    else printf("PASS  %-10s opens on the region chooser\n", "gyms");
-    // and a swipe DOWN out of a ladder returns to it -- one step of depth, not
-    // a page off the front, which is what used to do this job
+    if (!worldOpen) { printf("FAIL  world      swipe left from main did not open WORLD tile\n"); bad++; }
+    else printf("PASS  %-10s opens right of main\n", "world");
+
+    uiHubCardRect(0, &hx, &hy, &hw, &hh);
+    onTap((int16_t)(hx + hw / 2), (int16_t)(hy + hh / 2));
+    if (!exploreOpen) { printf("FAIL  explore    card 0 did not open Explore\n"); bad++; }
+    onTap(233, 334);
+    if (!battleOpen || !btlWild || exploreOpen) {
+      printf("FAIL  explore    its primary action does not start a wild battle\n"); bad++;
+    } else printf("PASS  %-10s starts a wild battle from WORLD -> EXPLORE\n", "explore");
+
+    clearAll();
+    onSwipe(-1);
+    uiHubCardRect(2, &hx, &hy, &hw, &hh);
+    onTap((int16_t)(hx + hw / 2), (int16_t)(hy + hh / 2));
+    onTap(233, 134);
+    if (!gymOpen || !gymPick) { printf("FAIL  gyms       WORLD -> ARENA -> GYMS did not open region chooser\n"); bad++; }
+    else printf("PASS  %-10s opens on the region chooser via WORLD -> ARENA\n", "gyms");
     gymPick = false; gymRegion = 2; gymPage = 0;
     onSwipeV(1);
     if (!gymPick || !gymOpen) { printf("FAIL  gyms       swiping down does not return to the chooser\n"); bad++; }
@@ -295,6 +325,59 @@ int main(){
     onSwipeV(1);
     if (!galleryPick || !galleryOpen) { printf("FAIL  gallery    swiping down does not return to the chooser\n"); bad++; }
     else printf("PASS  %-10s swiping down returns to the chooser\n", "gallery");
+  }
+
+  // Option 1 vertical gestures on MAIN + launcher/cafe/6-slot battle switch rim paging
+  {
+    clearAll();
+    onSwipeV(-1);
+    check("menu", &menuOpen, &menuPage);
+    onSwipeV(1); // from page 1 -> page 0
+    onSwipeV(1); // closes menu
+    if (menuOpen) { printf("FAIL  menu       swipe down did not close menu\n"); bad++; }
+    else printf("PASS  menu       swipe up opens launcher and swipe down closes it\n");
+
+    clearAll();
+    onSwipeV(1);
+    if (!quickOpen) { printf("FAIL  quick      swipe down from main did not open quick controls\n"); bad++; }
+    onSwipeV(1);
+    if (quickOpen) { printf("FAIL  quick      swipe down did not close quick controls\n"); bad++; }
+    else printf("PASS  quick      swipe down toggles quick controls shade\n");
+
+    clearAll();
+    townOpen = true; townView = 2; cafePage = 0;
+    check("cafe", &townOpen, &cafePage);
+
+    if (!uiOnRim(340, 233) || uiOnRim(233, 233)) {
+      printf("FAIL  uiOnRim    right-flank scroll target broken\n"); bad++;
+    } else printf("PASS  uiOnRim    accepts right-flank arc and ignores center\n");
+
+    // 6-Pokemon battle voluntary switch paging + team pick ordering (1..6)
+    clearAll();
+    pickTrainer = 0; pickHard = false; pickRegion = 0; pickPage = 0;
+    squadMask = 0;
+    pickOpen = true;
+    int px, py, pw, ph;
+    // Toggle party member 2 (cell 2) then live pet (cell 0)
+    pickCellRect(2, &px, &py, &pw, &ph);
+    onTap((int16_t)(px + pw / 2), (int16_t)(py + ph / 2));
+    pickCellRect(0, &px, &py, &pw, &ph);
+    onTap((int16_t)(px + pw / 2), (int16_t)(py + ph / 2));
+    // Also toggle party members 1,3,4,5 so we get 6 total and verify slot 2 is lead
+    for (int d = 1; d <= 5; d++) if (d != 2) squadMask |= (1u << d);
+    pickOpen = false;
+    startTrainerBattle(0, false);
+    const bool leadOrdered = battleOpen && btlSquadN == 6 && btlSquad[0].dex == party.slots[1].dex;
+    if (!leadOrdered) { printf("FAIL  pickorder  squad lead did not honor selection order\n"); bad++; }
+    else printf("PASS  pickorder  chosen lead fights first in battle\n");
+
+    btlMenu = 2; btlSwitchPage = 0;
+    check("btlswitch", &battleOpen, &btlSwitchPage);
+    btlCellDrawRect(0, &px, &py, &pw, &ph);
+    onTap((int16_t)(px + pw / 2), (int16_t)(py + ph / 2)); // slots page 1 cell 0 -> squad index 4
+    if (btlSquadAt != 4) { printf("FAIL  btlswitch  page 1 switch did not swap to slot 5 (at=%u)\n", btlSquadAt); bad++; }
+    else printf("PASS  btlswitch  rim page 2 switches to 5th/6th party member\n");
+    battleOpen = false;
   }
 
   // THE REGION CHOOSER IS PAGED NOW, and every paged screen in this sketch has

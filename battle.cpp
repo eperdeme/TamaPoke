@@ -15,10 +15,10 @@ static void fill(Combatant &c, int16_t dex, uint8_t lvl, uint16_t hp,
   c.base[SI_SPA] = sa; c.base[SI_SPD] = sd; c.base[SI_SPE] = sp;
 }
 
-void combatantFromPet(Combatant &c, const Pet &p, uint8_t levelCap) {
+void combatantFromPetLevel(Combatant &c, const Pet &p, uint8_t exactLevel) {
   PartyMon stats;
   stats.dex = p.speciesId;
-  stats.level = levelCap && p.level() > levelCap ? levelCap : p.level();
+  stats.level = exactLevel ? exactLevel : 1;
   stats.ivAtk = p.ivAtk; stats.ivDef = p.ivDef;
   stats.ivSpe = p.ivSpe; stats.ivHp = p.ivHp;
   stats.trAtk = p.trAtk; stats.trDef = p.trDef; stats.trSpe = p.trSpe;
@@ -30,13 +30,24 @@ void combatantFromPet(Combatant &c, const Pet &p, uint8_t levelCap) {
   snprintf(c.name, sizeof(c.name), "%s", nm);
 }
 
-void combatantFromParty(Combatant &c, const PartyMon &m) {
-  fill(c, m.dex, (uint8_t)m.level, party.vitOf(m), party.atkOf(m), party.defOf(m),
-       party.spaOf(m), party.spdOf(m), party.speOf(m));
+void combatantFromPartyLevel(Combatant &c, const PartyMon &m, uint8_t exactLevel) {
+  PartyMon stats = m;
+  stats.level = exactLevel ? exactLevel : 1;
+  fill(c, stats.dex, (uint8_t)stats.level, party.vitOf(stats), party.atkOf(stats),
+       party.defOf(stats), party.spaOf(stats), party.spdOf(stats), party.speOf(stats));
   for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = m.moves[i];
   c.shiny = m.shiny != 0;
   const char *nm = m.nick[0] ? m.nick : DEX_TBL[m.dex].name;
   snprintf(c.name, sizeof(c.name), "%s", nm);
+}
+
+void combatantFromPet(Combatant &c, const Pet &p, uint8_t levelCap) {
+  uint8_t lv = (levelCap && p.level() > levelCap) ? levelCap : p.level();
+  combatantFromPetLevel(c, p, lv);
+}
+
+void combatantFromParty(Combatant &c, const PartyMon &m) {
+  combatantFromPartyLevel(c, m, (uint8_t)m.level);
 }
 
 // ---------- stat stages ----------

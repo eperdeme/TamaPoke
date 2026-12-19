@@ -35,6 +35,7 @@
 #include "items.h"
 #include "inventory.h"
 #include "wild.h"
+#include "world.h"
 #include "sdmon.h"
 #include "rtcbat.h"
 #include "imu.h"
@@ -309,16 +310,19 @@ uint8_t cardPage = 0;         // 0 perfil, 1 stats+medallas
 // internally), so a hub on that axis would be ambiguous; the header was inert
 // and is the only free surface left.
 bool menuOpen = false;
-#define MENU_W 280
-#define MENU_X (CX - MENU_W / 2)
-#define MENU_Y 56
-#define MENU_H 354
-#define MENU_ROW_H 44
-#define MENU_ROW_GAP 4
-// 7 rows by name: STATS / BAG / POKEDEX / JUKEBOX / SETTINGS / RETIRE / CLOSE.
-// Panel spans (93..373) x (56..410), max corner radius ~226 <= 233 bezel.
-enum : uint8_t { MENU_STATS = 0, MENU_BAG, MENU_DEX, MENU_JUKE, MENU_SETTINGS, MENU_RETIRE, MENU_CLOSE, MENU_ROWS };
-#define MENU_ROW_Y(i) (MENU_Y + 11 + (i) * (MENU_ROW_H + MENU_ROW_GAP))
+uint8_t menuPage = 0;
+#define MENU_PER_PAGE 4
+#define MENU_PAGES 2
+#define MENU_ROW_H 52
+#define MENU_ROW_GAP 10
+#define MENU_Y0 96
+#define MENU_BTN_Y 354
+#define MENU_BTN_H 46
+enum : uint8_t {
+  MENU_STATS = 0, MENU_BAG, MENU_DEX, MENU_JUKE,
+  MENU_MEDALS, MENU_TOWN, MENU_SETTINGS, MENU_RETIRE, MENU_ROWS
+};
+#define MENU_ROW_Y(i) (MENU_Y0 + ((i) % MENU_PER_PAGE) * (MENU_ROW_H + MENU_ROW_GAP))
 
 // Jukebox modal, reached from MENU_JUKE. Active track comes from
 // audioCurrentTrack() so a battle override never leaves a stale row lit.
@@ -462,9 +466,30 @@ enum : uint8_t {
   SCR_STARTER = 0, SCR_REGION, SCR_GALLERY, SCR_DEXPICK, SCR_MOVEPICK, SCR_BOX,
   SCR_PARTY, SCR_KEYBOARD, SCR_CARD, SCR_PLAYER, SCR_CLOCK, SCR_GYM, SCR_GYMPICK,
   SCR_EXPLORE, SCR_LAN, SCR_PICK, SCR_BATTLE, SCR_WIN, SCR_LEARN, SCR_TRAIN, SCR_MENU,
-  SCR_BAGSCR, SCR_GAME, SCR_JUKEBOX, SCR_MAIN, SCR_TRANSFER, SCR_MEDALS, SCR_EVOPICK, SCR_COUNT
+  SCR_BAGSCR, SCR_GAME, SCR_JUKEBOX, SCR_MAIN, SCR_TRANSFER, SCR_MEDALS, SCR_EVOPICK,
+  SCR_TEAM, SCR_WORLD, SCR_QUICK, SCR_TOWN, SCR_ARENA, SCR_TOWER, SCR_RAID, SCR_FISH,
+  SCR_COUNT
 };
 extern const char *const SCREEN_NAME[SCR_COUNT];   // const is internal linkage in C++
+
+// Option 1 hub & Issue #48 feature screen state (declared before handlers for arduino-cli)
+extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen;
+extern uint8_t townView, cafePage;
+extern bool expedTab;
+void uiHubCardRect(int idx, int *x, int *y, int *w, int *h);
+void uiMenuRowRect(int slot, int *x, int *y, int *w, int *h);
+void renderTeam(); void teamTap(int16_t x, int16_t y);
+void renderWorld(); void worldTap(int16_t x, int16_t y);
+void renderQuick(); void quickTap(int16_t x, int16_t y);
+void renderTown(); void townTap(int16_t x, int16_t y);
+void renderArena(); void arenaTap(int16_t x, int16_t y);
+void renderTower(); void towerTap(int16_t x, int16_t y);
+void renderRaid(); void raidTap(int16_t x, int16_t y);
+void startFishing(); void renderFish(); void fishTap(int16_t x, int16_t y); void leaveFish();
+void menuTap(int16_t x, int16_t y);
+void exploreViewTap(int16_t x, int16_t y);
+bool startTowerBattle();
+bool startRaidBattle();
 
 // Declared HERE, above every use. tools/emu/build.sh generates a proto.h with
 // every prototype at the top, so the emulator compiled these happily while
@@ -578,8 +603,10 @@ const char *const SCREEN_NAME[SCR_COUNT] = {
   "starter", "region", "gallery", "dexpick", "movepick", "box",
   "party", "keyboard", "card", "player", "clock", "gym", "gympick",
   "explore", "lan", "pick", "battle", "win", "learn", "train", "menu",
-  "bag", "minigame", "jukebox", "main", "transfer", "medals", "evopick"
+  "bag", "minigame", "jukebox", "main", "transfer", "medals", "evopick",
+  "team", "world", "quick", "town", "arena", "tower", "raid", "fish"
 };
+static_assert(sizeof(SCREEN_NAME) / sizeof(SCREEN_NAME[0]) == SCR_COUNT, "SCREEN_NAME count mismatch");
 
 // Badge art for a region, or nullptr when that region has none yet.
 //
@@ -777,26 +804,33 @@ bool pickOpen = false;
 // not a trainer index: squadCap() already returns an uncapped six for anything
 // past the roster, which is what a LAN battle wants -- two players who know
 // each other can bring what they like.
-#define PICK_LAN 0xFF
+#define PICK_LAN   0xFF
+#define PICK_TOWER 0xFE
+#define PICK_RAID  0xFD
 static void lanOffer(bool host);
 uint8_t pickTrainer = 0;
 bool pickHard = false;
-// Which region the picker was opened FOR, snapshotted when it opens -- the same
-// arrangement as btlRegion, and for the same reason. gymRegion belongs to the
-// chooser and the player can move it; anything the picker decides has to keep
-// pointing at the ladder it was opened from. Forgetting to fill in btlRegion is
-// what sent Brock's Onix into every region's gym (issue #4), so the two reads
-// this alias replaces are the same shape one screen earlier.
+bool gymRematch = false;
 uint8_t pickRegion = 0;
 #define PICK_TRAINERS (TRAINER_SETS[pickRegion % GYM_REGIONS].list)
 bool lanWantHost = true;   // which button opened the picker
 uint16_t squadMask = 0xFFFF;   // everything, until the player says otherwise
+uint8_t squadOrder[PARTY_SLOTS + 1] = { 0, 1, 2, 3, 4, 5, 6 };
+uint8_t squadOrderN = PARTY_SLOTS + 1;
+uint8_t pickOrderOf(uint8_t n);
+void syncSquadOrderFromMask(uint16_t mask);
 uint8_t pickPage = 0;
 #define PICK_PER_PAGE 6
 #define PICK_CELL_W 150
 #define PICK_CELL_H 74
 #define PICK_X(i) (78 + ((i) % 2) * (PICK_CELL_W + 10))
 #define PICK_Y(i) (86 + ((i) / 2) * (PICK_CELL_H + 6))
+void pickCellRect(int i, int *x, int *y, int *w, int *h) {
+  if (x) *x = PICK_X(i);
+  if (y) *y = PICK_Y(i);
+  if (w) *w = PICK_CELL_W;
+  if (h) *h = PICK_CELL_H;
+}
 #define PICK_GO_Y 350
 // BACK beside FIGHT on the team-select screen. There was no way out of it but a
 // swipe, which is invisible -- the same complaint as everywhere else.
@@ -832,9 +866,52 @@ void gymRowRect(int i, int *x, int *y, int *w, int *h);
 #define GYMBTN_X (CX - GYMBTN_W / 2)
 int8_t btlTrainer = -1;      // index into TRAINERS, -1 = a one-off fight
 bool btlHard = false;
+enum : uint8_t { BTL_STD = 0, BTL_REMATCH, BTL_TOWER, BTL_RAID };
+uint8_t btlMode = BTL_STD;
+TrainerMon btlCustomFoes[TRAINER_TEAM_MAX];
+uint8_t btlCustomN = 0;
+uint8_t btlCustomIv = EASY_IV;
+uint8_t btlRematchIdx = 0;
+char btlCustomName[20] = "";
+uint32_t btlWinCoins = 0;
+uint8_t btlSwitchPage = 0;
+uint8_t btlSwitchPages();
 Combatant btlSquad[TRAINER_TEAM_MAX + 1];
 uint8_t btlSquadN = 0, btlSquadAt = 0;
 uint8_t btlFoeAt = 0;
+uint8_t btlSwitchPages() { return btlSquadN ? (uint8_t)((btlSquadN + 3) / 4) : 1; }
+
+bool teamOpen = false;
+bool worldOpen = false;
+bool quickOpen = false;
+bool townOpen = false;
+uint8_t townView = 0;
+uint8_t cafePage = 0;
+bool arenaOpen = false;
+bool towerOpen = false;
+bool raidOpen = false;
+bool fishOpen = false;
+bool expedTab = false;
+uint8_t expedPickPlace = 0;
+uint8_t expedPickDur = 0;
+uint8_t raidRegion = 0;
+uint8_t raidStage = 0;
+uint32_t raidSeed = 0x52414944UL;
+uint16_t raidHp[TOWER_TEAM_SIZE] = { 0, 0, 0 };
+int16_t raidBossDex = 0;
+bool raidBossCatchReady = false;
+bool partyFromTeam = false;
+bool boxFromTeam = false;
+bool playerFromTeam = false;
+uint8_t townToastUntil = 0;
+char expedToast[48] = "";
+uint64_t expedToastUntil = 0;
+uint8_t fishState = 0;
+uint64_t fishBiteAt = 0;
+uint64_t fishExpireAt = 0;
+uint64_t fishMsgUntil = 0;
+uint8_t fishStreak = 0;
+char fishMsg[48] = "";
 
 // ---------------------------------------------------------------------------
 // The bag, and wild encounters.
@@ -1138,8 +1215,8 @@ void uiArc(int cx, int cy, int r, int a0, int a1, int w, uint16_t col) {
 
 // The gesture model. Its tables and handlers live down beside uiCurrentScreen(),
 // but handleTouch() and onSwipe() sit ~1000 lines above them.
-#define TILE_COUNT 7   // PLAYER . MEDALS . PARTY . [PET] . EXPLORE . GYM . DEX
-#define TILE_PET 3
+#define TILE_COUNT 3   // TEAM . [PET] . WORLD
+#define TILE_PET 1
 #define RIM_R0 186     // a drag starting outside this radius pages, not swipes
 #define RIM_STEP 20    // degrees of arc per page
 #define RIM_BAR_R 222  // where the arc scrollbar is drawn
@@ -1504,7 +1581,7 @@ void setup() {
 // link and apply training, so those keep the old, slower behaviour.
 bool transferMode() {
   return sdTransferAt && millis() - sdTransferAt < SD_TRANSFER_IDLE_MS &&
-         !battleOpen && !lan.live() && !gameOpen && !sackOpen && !spdOpen && !memoOpen;
+         !battleOpen && !lan.live() && !gameOpen && !sackOpen && !spdOpen && !memoOpen && !fishOpen;
 }
 
 // carga/descarga el sprite de SD cuando cambia la especie
@@ -1545,6 +1622,7 @@ void loop() {
   }
   uint32_t now = millis();
   pet.update(now);
+  worldExpedTick(pet.lastSeenEpoch, now);
 
   // The link is pumped here rather than from the LAN screen, because it has to
   // keep running through the battle too: linkNowPoll() drains what the radio
@@ -1722,7 +1800,7 @@ void loop() {
   pc.idleMs = idleSince(now, lastInteract);
   pc.screenOff = screenOff;
   pc.sleeping = pet.sleeping;
-  pc.gameOpen = gameOpen || sackOpen || spdOpen || memoOpen || battleOpen;
+  pc.gameOpen = gameOpen || sackOpen || spdOpen || memoOpen || fishOpen || battleOpen;
   pc.usb = usbPresent();
   pc.charging = batCharging();
   pc.batPct = batPercent();
@@ -2274,13 +2352,20 @@ void handleTouch() {
     tXl = x;
     tYl = y;
     if (rimActive && !swallowGesture) {
-      float d = uiRimAngle(x, y) - rimA0;
-      while (d > 180.0f) d -= 360.0f;
-      while (d < -180.0f) d += 360.0f;
-      if (d > 6.0f || d < -6.0f) rimMoved = true;
-      int want = (int)(d / RIM_STEP);
-      while (rimSteps < want) { onRim(1); rimSteps++; }
-      while (rimSteps > want) { onRim(-1); rimSteps--; }
+      int rdx = x - CX, rdy = y - CY;
+      if (rimSteps == 0 && rdx * rdx + rdy * rdy < 145 * 145) {
+        // Finger swept inward from the right flank: release rim scroll so horizontal swipe wins.
+        rimActive = false;
+        rimMoved = false;
+      } else {
+        float d = uiRimAngle(x, y) - rimA0;
+        while (d > 180.0f) d -= 360.0f;
+        while (d < -180.0f) d += 360.0f;
+        if (d > 6.0f || d < -6.0f) rimMoved = true;
+        int want = (int)(d / RIM_STEP);
+        while (rimSteps < want) { onRim(1); rimSteps++; }
+        while (rimSteps > want) { onRim(-1); rimSteps--; }
+      }
     }
     // pulsacion larga sin moverse sobre el bicho -> dialogo de soltar
     //
@@ -2308,8 +2393,8 @@ void handleTouch() {
     uint32_t dt = millis() - tStart;
     if (rimMoved) { rimActive = false; wasPressed = pressed; return; }   // it was a scroll
     if (!holdFired && !swallowGesture) {
-      if (abs(dx) > 80 && abs(dy) < 70 && dt < 800) onSwipe(dx > 0 ? 1 : -1);
-      else if (abs(dy) > 80 && abs(dx) < 70 && dt < 800) onSwipeV(dy > 0 ? 1 : -1);
+      if (abs(dx) > 65 && abs(dx) * 2 > abs(dy) * 3 && dt < 900) onSwipe(dx > 0 ? 1 : -1);
+      else if (abs(dy) > 65 && abs(dy) * 2 > abs(dx) * 3 && dt < 900) onSwipeV(dy > 0 ? 1 : -1);
       else if (dt < 1500 && abs(dx) < 40 && abs(dy) < 40) onTap(tX0, tY0);
     }
     rimActive = false;
@@ -2329,9 +2414,19 @@ void openClock();  // prototipo
 
 void onSwipeV(int dir) {
   if (pet.awaitingStarter()) return;  // bloqueado durante la eleccion de inicial
-  if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
   const bool back = dir > 0;
+  if (menuOpen) {
+    if (back) {
+      if (menuPage > 0) menuPage--;
+      else menuOpen = false;
+    } else if (menuPage + 1 < MENU_PAGES) {
+      menuPage++;
+    }
+    return;
+  }
+  if (quickOpen) { quickOpen = false; return; }
+  if (fishOpen) { leaveFish(); return; }
 
   // Modals and sheets: down backs out, up has nowhere deeper to go.
   if (pickOpen)     { if (back) pickOpen = false; return; }
@@ -2344,7 +2439,10 @@ void onSwipeV(int dir) {
     if (back) {
       if (boxJumpOpen) boxJumpOpen = false;
       else if (boxDetail) { boxDetail = 0; releaseConfirm = false; }
-      else { boxOpen = false; boxSel = 0; }
+      else {
+        boxOpen = false; boxSel = 0;
+        if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
+      }
     }
     return;
   }
@@ -2366,13 +2464,31 @@ void onSwipeV(int dir) {
     return;
   }
 
-  if (exploreOpen) { if (back) uiTileGo(TILE_PET); return; }
+  if (towerOpen) { if (back) { towerOpen = false; arenaOpen = true; } return; }
+  if (raidOpen)  { if (back) { raidOpen = false; worldOpen = true; } return; }
+  if (arenaOpen) { if (back) { arenaOpen = false; worldOpen = true; } return; }
+  if (townOpen) {
+    if (back) {
+      if (townView) townView = 0;
+      else { townOpen = false; worldOpen = true; }
+    }
+    return;
+  }
+  if (exploreOpen) {
+    if (back) {
+      if (expedTab) expedTab = false;
+      else { exploreOpen = false; worldOpen = true; }
+    }
+    return;
+  }
+  if (teamOpen)  { if (back) uiTileGo(TILE_PET); return; }
+  if (worldOpen) { if (back) uiTileGo(TILE_PET); return; }
 
   // The two multi-region tiles are two levels deep: chooser, then ladder/grid.
   // DOWN walks back out of them one step at a time; UP keeps the region
   // shortcut, which is now a convenience rather than the only way in.
   if (gymOpen) {
-    if (gymPick) { if (back) uiTileGo(TILE_PET); return; }
+    if (gymPick) { if (back) { gymOpen = false; arenaOpen = true; } return; }
     if (back) { gymPick = true; rpickPage = 0; sfxPlay(SFX_TAP); return; }
     gymRegion = (uint8_t)((gymRegion + 1) % GYM_REGIONS);
     gymPage = 0;
@@ -2384,7 +2500,7 @@ void onSwipeV(int dir) {
       if (back) { galleryDetail = 0; galleryPmd.unload(); galleryDirty = true; }
       return;
     }
-    if (galleryPick) { if (back) uiTileGo(TILE_PET); return; }
+    if (galleryPick) { if (back) galleryOpen = false; return; }
     if (back) {
       galleryPick = true; rpickPage = 0;
       galleryPmd.unload();
@@ -2399,16 +2515,19 @@ void onSwipeV(int dir) {
     sfxPlay(SFX_TAP);
     return;
   }
-  if (playerOpen) { if (back) uiTileGo(TILE_PET); return; }
-  if (medalsOpen) { if (back) uiTileGo(TILE_PET); return; }
+  if (playerOpen) { if (back) { playerOpen = false; teamOpen = true; } return; }
+  if (medalsOpen) { if (back) { medalsOpen = false; teamOpen = true; } return; }
   if (partyOpen) {
     if (partyDetail) { if (back) partyDetail = 0; return; }
     if (back) {
       if (partyPick) {
         if (!clearHandover()) { sfxPlay(SFX_DENY); return; }
         partyPick = false;
+        uiTileGo(TILE_PET);
+      } else {
+        partyOpen = false;
+        teamOpen = true;
       }
-      uiTileGo(TILE_PET);
     }
     return;
   }
@@ -2422,10 +2541,10 @@ void onSwipeV(int dir) {
     return;
   }
 
-  // The pet tile itself. UP is its detail sheet; DOWN is already home.
-  if (!back && !pet.isEgg() && !confirmUntil && !feedMenuUntil) {
-    cardOpen = true;
-    cardPage = 0;
+  // The pet tile itself (Option 1): UP opens launcher, DOWN opens quick controls.
+  if (!confirmUntil && !feedMenuUntil) {
+    if (!back) { menuOpen = true; menuPage = 0; }
+    else { quickOpen = true; }
   }
 }
 
@@ -2761,6 +2880,7 @@ void partyTap(int16_t x, int16_t y) {
       partyPick = false;
     }
     partyOpen = false;
+    if (partyFromTeam) { teamOpen = true; partyFromTeam = false; }
     sfxPlay(SFX_TAP);
     return;
   }
@@ -2813,7 +2933,7 @@ void onSwipe(int dir) {
   // horizontal still pages it there. The rim is not a gesture anyone has been
   // taught on the first screen they ever see.
   if (pet.awaitingStarter()) { rpickSwipe(dir); return; }
-  if (menuOpen) { menuOpen = false; return; }   // any swipe closes the menu
+  if (menuOpen) { menuOpen = false; menuPage = 0; return; }   // any swipe closes the menu
   if (battleOpen) return;   // no swiping out of a fight
 
   int t = uiTileIndex();
@@ -2836,6 +2956,8 @@ void onSwipe(int dir) {
 
   // Off the axis are modals -- pickers, sheets, minigames. None of them page
   // any more, so here horizontal simply backs out.
+  if (quickOpen) { quickOpen = false; return; }
+  if (fishOpen) { leaveFish(); return; }
   if (pickOpen) { pickOpen = false; return; }
   if (trainOpen) { trainOpen = false; return; }
   if (bagOpen) { bagOpen = false; return; }
@@ -2843,7 +2965,40 @@ void onSwipe(int dir) {
   if (movePickOpen) { movePickOpen = false; return; }
   if (boxOpen) {
     if (boxJumpOpen) { boxJumpOpen = false; return; }
-    boxOpen = false; boxSel = 0; return;
+    boxOpen = false; boxSel = 0;
+    if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
+    return;
+  }
+  if (towerOpen) { towerOpen = false; arenaOpen = true; return; }
+  if (raidOpen) { raidOpen = false; worldOpen = true; return; }
+  if (arenaOpen) { arenaOpen = false; worldOpen = true; return; }
+  if (townOpen) {
+    if (townView) townView = 0;
+    else { townOpen = false; worldOpen = true; }
+    return;
+  }
+  if (exploreOpen) {
+    if (expedTab) expedTab = false;
+    else { exploreOpen = false; worldOpen = true; }
+    return;
+  }
+  if (gymOpen) {
+    if (gymPick) { gymOpen = false; arenaOpen = true; }
+    else { gymPick = true; rpickPage = 0; }
+    return;
+  }
+  if (galleryOpen) {
+    if (galleryDetail) { galleryDetail = 0; galleryPmd.unload(); galleryDirty = true; }
+    else if (galleryPick) { galleryOpen = false; }
+    else { galleryPick = true; rpickPage = 0; galleryPmd.unload(); galleryDirty = true; }
+    return;
+  }
+  if (playerOpen) { playerOpen = false; teamOpen = true; return; }
+  if (medalsOpen) { medalsOpen = false; teamOpen = true; return; }
+  if (partyOpen) {
+    if (partyDetail) partyDetail = 0;
+    else if (!partyPick) { partyOpen = false; teamOpen = true; }
+    return;
   }
   if (gameOpen) { leaveGame(); return; }   // swipe out, keeping what you earned
   if (spdOpen) { leaveSpeed(); return; }
@@ -2903,26 +3058,40 @@ void onTap(int16_t x, int16_t y) {
     battleTap(x, y);
     return;
   }
+  if (fishOpen) {
+    fishTap(x, y);
+    return;
+  }
+  if (towerOpen) {
+    towerTap(x, y);
+    return;
+  }
+  if (raidOpen) {
+    raidTap(x, y);
+    return;
+  }
+  if (arenaOpen) {
+    arenaTap(x, y);
+    return;
+  }
+  if (townOpen) {
+    townTap(x, y);
+    return;
+  }
   if (exploreOpen) {
-    int8_t regionStep = exploreRegionHit(x, y);
-    if (regionStep) {
-      exploreStepRegion(regionStep);
-      sfxPlay(SFX_TAP);
-      return;
-    }
-    if (y >= EXPLORE_DIF_Y && y <= EXPLORE_DIF_Y + EXPLORE_DIF_H) {
-      exploreHard = !exploreHard;
-      sfxPlay(SFX_TAP);
-      return;
-    }
-    if (x >= EXPLORE_BTN_X - EXPLORE_BTN_PAD &&
-      x <= EXPLORE_BTN_X + EXPLORE_BTN_W + EXPLORE_BTN_PAD &&
-      y >= EXPLORE_BTN_Y - EXPLORE_BTN_PAD &&
-      y <= EXPLORE_BTN_Y + EXPLORE_BTN_H + EXPLORE_BTN_PAD) {
-      if (!startWildBattle(currentExploreRegion(), exploreHard)) { sfxPlay(SFX_DENY); return; }
-      exploreOpen = false;
-      sfxPlay(SFX_TAP);
-    }
+    exploreViewTap(x, y);
+    return;
+  }
+  if (teamOpen) {
+    teamTap(x, y);
+    return;
+  }
+  if (worldOpen) {
+    worldTap(x, y);
+    return;
+  }
+  if (quickOpen) {
+    quickTap(x, y);
     return;
   }
   if (bagOpen) {
@@ -2942,7 +3111,10 @@ void onTap(int16_t x, int16_t y) {
       sfxPlay(SFX_TAP);
       return;
     }
-    if (y > 380) playerOpen = false;
+    if (y > 380) {
+      playerOpen = false;
+      if (playerFromTeam) { teamOpen = true; playerFromTeam = false; }
+    }
     return;
   }
   if (medalsOpen) {   // nothing on it is live: a tap backs out, as on the card
@@ -2974,12 +3146,19 @@ void onTap(int16_t x, int16_t y) {
       sfxPlay(SFX_TAP);
       return;
     }
-    if (y > 380) { gymOpen = false; gymPick = false; }
+    if (y > 380) { gymOpen = false; gymPick = false; arenaOpen = true; }
     return;
   }
   if (gymOpen) {
-    if (y >= GYMDIF_Y && y <= GYMDIF_Y + GYMDIF_H) {   // the difficulty pill
-      gymHard = !gymHard;
+    if (y >= GYMDIF_Y && y <= GYMDIF_Y + GYMDIF_H) {   // difficulty / rematch pill
+      if (rematchUnlocked(pet, gymRegion)) {
+        if (!gymHard && !gymRematch) { gymHard = true; gymRematch = false; }
+        else if (gymHard && !gymRematch) { gymRematch = true; gymHard = true; }
+        else { gymHard = false; gymRematch = false; }
+      } else {
+        gymRematch = false;
+        gymHard = !gymHard;
+      }
       sfxPlay(SFX_TAP);
       return;
     }
@@ -2997,18 +3176,20 @@ void onTap(int16_t x, int16_t y) {
       int rx, ry, rw, rh;
       gymRowRect(i, &rx, &ry, &rw, &rh);
       if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
-      if (!gymUnlocked(idx, gymHard)) { sfxPlay(SFX_DENY); return; }
+      bool canFight = gymRematch ? rematchTrainerOpen(pet, gymRegion, idx)
+                                 : gymUnlocked(idx, gymHard);
+      if (!canFight) { sfxPlay(SFX_DENY); return; }
       sfxPlay(SFX_TAP);
       gymOpen = false;
       pickTrainer = idx;
-      pickHard = gymHard;
+      pickHard = gymRematch ? false : gymHard;
       pickRegion = gymRegion;     // BEFORE squadCap: it reads pickRegion now
       pickPage = 0;
-      pickDefault(squadCap(idx, gymHard));
+      pickDefault(squadCap(idx, pickHard));
       pickOpen = true;
       return;
     }
-    if (y > 380) gymOpen = false;   // only the bottom BACK band, not a missed row (#24)
+    if (y > 380) { gymOpen = false; arenaOpen = true; }
     return;
   }
   if (pet.hasLearnOffer()) {
@@ -3049,26 +3230,7 @@ void onTap(int16_t x, int16_t y) {
   // than one that lingers.
   if (jukeOpen) { jukeTap(x, y); return; }
   if (menuOpen) {
-    bool inPanel = (x >= MENU_X && x <= MENU_X + MENU_W &&
-                    y >= MENU_Y && y <= MENU_Y + MENU_H);
-    if (!inPanel) { menuOpen = false; return; }   // tap outside = back to the pet
-    for (int i = 0; i < MENU_ROWS; i++) {
-      int ry = MENU_ROW_Y(i);
-      if (x < MENU_X + 12 || x > MENU_X + MENU_W - 12) continue;
-      if (y < ry || y > ry + MENU_ROW_H) continue;
-      sfxPlay(SFX_TAP);
-      menuOpen = false;
-      if (i == MENU_STATS) { cardOpen = true; cardPage = 1; }   // straight to the stats page
-      else if (i == MENU_BAG) { bagOpen = true; bagPage = 0; }
-      else if (i == MENU_DEX) { galleryOpen = true; galleryPick = true; galleryPage = 0; rpickPage = 0; galleryDetail = 0; galleryDirty = true; }
-      else if (i == MENU_JUKE) { openJukebox(); }
-      else if (i == MENU_SETTINGS) { openClock(); }
-      else if (i == MENU_RETIRE) {
-        if (!pet.canRetireNow()) { sfxPlay(SFX_DENY); return; }
-        choiceKind = 3; choiceUntil = deadlineIn(12000);
-      }
-      return;                                     // MENU_CLOSE: just shut
-    }
+    menuTap(x, y);
     return;
   }
   if (movePickOpen) {
@@ -3256,6 +3418,7 @@ void onTap(int16_t x, int16_t y) {
   // and it sits clear of inPetZone (which starts at y 95).
   if (y >= 28 && y < 94) {
     menuOpen = true;
+    menuPage = 0;
     sfxPlay(SFX_TAP);
     return;
   }
@@ -4883,13 +5046,21 @@ uint8_t uiCurrentScreen() {
   if (battleOpen) return SCR_BATTLE;
   if (pickOpen) return SCR_PICK;
   if (lanOpen) return SCR_LAN;
+  if (fishOpen) return SCR_FISH;
   if (exploreOpen) return SCR_EXPLORE;
   if (gymOpen) return gymPick ? SCR_GYMPICK : SCR_GYM;
+  if (towerOpen) return SCR_TOWER;
+  if (raidOpen) return SCR_RAID;
+  if (townOpen) return SCR_TOWN;
+  if (arenaOpen) return SCR_ARENA;
   if (pet.hasLearnOffer()) return SCR_LEARN;
   if (gameOpen || sackOpen || spdOpen || memoOpen) return SCR_GAME;
   if (trainOpen) return SCR_TRAIN;
   if (jukeOpen) return SCR_JUKEBOX;
   if (menuOpen) return SCR_MENU;
+  if (quickOpen) return SCR_QUICK;
+  if (teamOpen) return SCR_TEAM;
+  if (worldOpen) return SCR_WORLD;
   return SCR_MAIN;
 }
 
@@ -4921,10 +5092,9 @@ uint8_t uiCurrentScreen() {
 // first world-facing stop and the main screen can name it directly.
 struct TileDef { uint8_t scr, alt; };
 static const TileDef TILE[TILE_COUNT] = {
-  { SCR_PLAYER, SCR_PLAYER }, { SCR_MEDALS, SCR_MEDALS }, { SCR_PARTY, SCR_PARTY },
+  { SCR_TEAM, SCR_TEAM },
   { SCR_MAIN, SCR_MAIN },
-  { SCR_EXPLORE, SCR_EXPLORE }, { SCR_GYM, SCR_GYMPICK },
-  { SCR_GALLERY, SCR_DEXPICK },
+  { SCR_WORLD, SCR_WORLD },
 };
 
 int uiTileIndex() {
@@ -4939,25 +5109,17 @@ int uiTileIndex() {
 void uiTileGo(int i) {
   if (i < 0) i = 0;
   if (i >= TILE_COUNT) i = TILE_COUNT - 1;
+  teamOpen = worldOpen = quickOpen = false;
   exploreOpen = gymOpen = partyOpen = galleryOpen = playerOpen = medalsOpen = false;
-  boxOpen = false;
-  boxJumpOpen = false;
+  townOpen = arenaOpen = towerOpen = raidOpen = false;
+  boxOpen = boxJumpOpen = false;
+  boxFromTeam = partyFromTeam = false;
   boxDetail = partyDetail = 0;
   galleryDetail = 0;
   switch (TILE[i].scr) {
-    // The two multi-region screens land on their CHOOSER, never on whichever
-    // region was last set. Opening straight into it is how Johto and Hoenn came
-    // to be built, reachable, and completely invisible.
-    case SCR_GYM: gymOpen = true; gymPick = true; gymPage = 0; rpickPage = 0; break;
-    case SCR_EXPLORE: exploreOpen = true; break;
-    case SCR_PARTY: partyOpen = true; break;
-    case SCR_GALLERY:
-      galleryOpen = true; galleryPick = true; galleryPage = 0; rpickPage = 0;
-      galleryDirty = true;
-      break;
-    case SCR_PLAYER: playerOpen = true; playerPage = 0; break;
-    case SCR_MEDALS: medalsOpen = true; medalsPage = 0; break;   // opens on TODAY
-    default: break;   // the pet tile is everything else being shut
+    case SCR_TEAM: teamOpen = true; break;
+    case SCR_WORLD: worldOpen = true; break;
+    default: break;
   }
   sfxPlay(SFX_TAP);
 }
@@ -4986,6 +5148,14 @@ static uint8_t *uiRimTarget(uint8_t *pages) {
     // Only while the bag is open; the move grid and the switch list never page.
     case SCR_BATTLE:
       if (btlMenu == 3) { p = &btlBagPage; n = btlBagPages(); }
+      else if (btlMenu == 2 && btlSwitchPages() > 1) { p = &btlSwitchPage; n = btlSwitchPages(); }
+      break;
+    case SCR_MENU:
+      p = &menuPage;
+      n = MENU_PAGES;
+      break;
+    case SCR_TOWN:
+      if (townView == 2) { p = &cafePage; n = 2; }
       break;
     // Settings became two pages when brightness and the reset arrived; the rim
     // is how every other paged screen here works, and uiDrawRimBar() reads the
@@ -5048,7 +5218,8 @@ void onRim(int dir) {
 
 bool uiOnRim(int16_t x, int16_t y) {
   int dx = x - CX, dy = y - CY;
-  return dx * dx + dy * dy >= RIM_R0 * RIM_R0;
+  return (dx >= 70 && dy >= -175 && dy <= 195) ||
+         (dx * dx + dy * dy >= RIM_R0 * RIM_R0);
 }
 
 float uiRimAngle(int16_t x, int16_t y) {
@@ -5072,8 +5243,8 @@ void uiDrawTileDots() {
   uint16_t ink = uiChromeInk();
   if (t == TILE_PET) {
     char left[28], right[24];
-    snprintf(left, sizeof(left), "< %s", T(S_PARTY));
-    snprintf(right, sizeof(right), "%s >", T(S_EXPLORE));
+    snprintf(left, sizeof(left), "< %s", T(S_TEAM));
+    snprintf(right, sizeof(right), "%s >", T(S_WORLD));
     const int lW = uiTextWidth(UIT_SMALL, left);
     const int rW = uiTextWidth(UIT_SMALL, right);
     const int gap = 16;
@@ -5141,56 +5312,132 @@ void exploreStepRegion(int8_t step) {
   }
 }
 
+#define EXPED_TAB_Y 96
+#define EXPED_TAB_H UI_TAP_MIN
+#define EXPED_TAB_X 83
+#define EXPED_TAB_W 300
+
 void renderExplore() {
   int h = sceneHour();
   gNight = pet.sleeping || h < 6 || h >= 20;
   drawScene(sceneBiome(), millis(), gNight);
 
-  gfx->fillRoundRect(78, 28, 310, 54, 14, UI_BG_DAY);
-  gfx->drawRoundRect(78, 28, 310, 54, 14, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - (int)strlen(T(S_EXPLORE)) * 9, 44);
-  gfx->print(T(S_EXPLORE));
+  gfx->fillRoundRect(118, 28, 230, 54, 20, UI_BG_DAY);
+  gfx->drawRoundRect(118, 28, 230, 54, 20, UI_INK);
+  const char *hdr = expedTab ? T(S_EXPED) : T(S_EXPLORE);
+  uiDrawTextCenter(CX, 28, 54, 210, UIT_MID, UIT_SMALL, hdr, UI_INK);
 
-  drawMap(SPR_ICON_PLAY, 16, CX - 40, 88, 5, false);
-  const char *region = REGIONS[currentExploreRegion()].name;
-  gfx->fillRoundRect(EXPLORE_REGION_X, EXPLORE_REGION_Y, EXPLORE_REGION_W,
-                     EXPLORE_REGION_H, 16, UI_BG_DAY);
-  gfx->drawRoundRect(EXPLORE_REGION_X, EXPLORE_REGION_Y, EXPLORE_REGION_W,
-                     EXPLORE_REGION_H, 16, UI_INK);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(3);
-  gfx->setCursor(EXPLORE_REGION_X + 38, EXPLORE_REGION_Y + 29);
-  gfx->print("<");
-  gfx->setCursor(EXPLORE_REGION_X + EXPLORE_REGION_W - 56, EXPLORE_REGION_Y + 29);
-  gfx->print(">");
-  gfx->setTextSize(strlen(region) <= 10 ? 3 : 2);
-  int regionCharHalf = strlen(region) <= 10 ? 9 : 6;
-  gfx->setCursor(CX - (int)strlen(region) * regionCharHalf,
-                 EXPLORE_REGION_Y + (strlen(region) <= 10 ? 29 : 35));
-  gfx->print(region);
+  // Segmented mode pill strictly above EXPLORE_REGION_Y (170)
+  gfx->fillRoundRect(EXPED_TAB_X, EXPED_TAB_Y, EXPED_TAB_W, EXPED_TAB_H, 14, UI_TRACK);
+  gfx->drawRoundRect(EXPED_TAB_X, EXPED_TAB_Y, EXPED_TAB_W, EXPED_TAB_H, 14, UI_INK);
+  gfx->fillRoundRect(expedTab ? CX + 2 : EXPED_TAB_X + 3, EXPED_TAB_Y + 3,
+                     EXPED_TAB_W / 2 - 5, EXPED_TAB_H - 6, 11, UI_BAR_OK);
+  uiDrawTextCenter(EXPED_TAB_X + EXPED_TAB_W / 4, EXPED_TAB_Y, EXPED_TAB_H,
+                   EXPED_TAB_W / 2 - 12, UIT_SMALL, UIT_MICRO, T(S_EXPLORE),
+                   expedTab ? UI_INK : UI_WHITE);
+  uiDrawTextCenter(CX + EXPED_TAB_W / 4, EXPED_TAB_Y, EXPED_TAB_H,
+                   EXPED_TAB_W / 2 - 12, UIT_SMALL, UIT_MICRO, T(S_EXPED),
+                   expedTab ? UI_WHITE : UI_INK);
 
-  const char *dif = T(exploreHard ? S_HARD : S_EASY);
-  int dw = (int)strlen(dif) * 12 + 48;
-  if (dw < 140) dw = 140;
-  gfx->fillRoundRect(CX - dw / 2, EXPLORE_DIF_Y, dw, EXPLORE_DIF_H, 12,
-                     exploreHard ? UI_BAR_BAD : UI_TRACK);
-  gfx->setTextColor(exploreHard ? UI_BG_DAY : UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(dif) * 6, EXPLORE_DIF_Y + 14);
-  gfx->print(dif);
+  if (!expedTab) {
+    const char *region = REGIONS[currentExploreRegion()].name;
+    gfx->fillRoundRect(EXPLORE_REGION_X, EXPLORE_REGION_Y, EXPLORE_REGION_W,
+                       EXPLORE_REGION_H, 16, UI_BG_DAY);
+    gfx->drawRoundRect(EXPLORE_REGION_X, EXPLORE_REGION_Y, EXPLORE_REGION_W,
+                       EXPLORE_REGION_H, 16, UI_INK);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(3);
+    gfx->setCursor(EXPLORE_REGION_X + 38, EXPLORE_REGION_Y + 29);
+    gfx->print("<");
+    gfx->setCursor(EXPLORE_REGION_X + EXPLORE_REGION_W - 56, EXPLORE_REGION_Y + 29);
+    gfx->print(">");
+    gfx->setTextSize(strlen(region) <= 10 ? 3 : 2);
+    int regionCharHalf = strlen(region) <= 10 ? 9 : 6;
+    gfx->setCursor(CX - (int)strlen(region) * regionCharHalf,
+                   EXPLORE_REGION_Y + (strlen(region) <= 10 ? 29 : 35));
+    gfx->print(region);
 
-  bool live = !pet.isEgg() && pet.ceremony == CER_NONE;
-  gfx->fillRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
-                     16, live ? UI_BAR_OK : UI_TRACK);
-  gfx->drawRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
-                     16, live ? UI_INK : UI_INK_SOFT);
-  gfx->setTextColor(live ? UI_WHITE : UI_INK_SOFT);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - (int)strlen(T(S_EXPLORE)) * 9, EXPLORE_BTN_Y + 24);
-  gfx->print(T(S_EXPLORE));
-  uiChrome();
+    const char *dif = T(exploreHard ? S_HARD : S_EASY);
+    int dw = (int)strlen(dif) * 12 + 48;
+    if (dw < 140) dw = 140;
+    gfx->fillRoundRect(CX - dw / 2, EXPLORE_DIF_Y, dw, EXPLORE_DIF_H, 12,
+                       exploreHard ? UI_BAR_BAD : UI_TRACK);
+    gfx->setTextColor(exploreHard ? UI_BG_DAY : UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(dif) * 6, EXPLORE_DIF_Y + 14);
+    gfx->print(dif);
+
+    bool live = !pet.isEgg() && pet.ceremony == CER_NONE;
+    gfx->fillRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, live ? UI_BAR_OK : UI_TRACK);
+    gfx->drawRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, live ? UI_INK : UI_INK_SOFT);
+    gfx->setTextColor(live ? UI_WHITE : UI_INK_SOFT);
+    gfx->setTextSize(3);
+    gfx->setCursor(CX - (int)strlen(T(S_EXPLORE)) * 9, EXPLORE_BTN_Y + 24);
+    gfx->print(T(S_EXPLORE));
+    uiChrome();
+    gfx->flush();
+    return;
+  }
+
+  static const StrId EXPED_PLACE_IDS[EXPED_PLACES] = {
+    S_EXPED_COAST, S_EXPED_FOREST, S_EXPED_VOLCANO, S_EXPED_RUINS
+  };
+  if (!worldExpedActive()) {
+    const char *place = T(EXPED_PLACE_IDS[expedPickPlace % EXPED_PLACES]);
+    gfx->fillRoundRect(78, 160, 310, 68, 16, UI_BG_DAY);
+    gfx->drawRoundRect(78, 160, 310, 68, 16, UI_INK);
+    uiDrawTextLeft(96, 160, 68, 30, UIT_MID, UIT_SMALL, "<", UI_INK);
+    uiDrawTextRight(370, 160, 68, 30, UIT_MID, UIT_SMALL, ">", UI_INK);
+    uiDrawTextCenter(CX, 160, 68, 220, UIT_SMALL, UIT_TINY, place, UI_INK);
+
+    static const char *DURS[EXPED_DURS] = { "15m", "30m", "60m" };
+    const int dw = 96, gap = 11, dx0 = CX - (dw * 3 + gap * 2) / 2;
+    for (int i = 0; i < EXPED_DURS; i++) {
+      int bx = dx0 + i * (dw + gap);
+      bool sel = (expedPickDur % EXPED_DURS) == i;
+      gfx->fillRoundRect(bx, 242, dw, 52, 12, sel ? UI_BAR_OK : UI_WHITE);
+      gfx->drawRoundRect(bx, 242, dw, 52, 12, UI_INK);
+      uiDrawTextCenter(bx + dw / 2, 242, 52, dw - 12, UIT_SMALL, UIT_TINY,
+                       DURS[i], sel ? UI_WHITE : UI_INK);
+    }
+
+    bool can = worldCanStartExped(pet);
+    gfx->fillRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, can ? UI_BAR_OK : UI_TRACK);
+    gfx->drawRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, can ? UI_INK : UI_INK_SOFT);
+    uiDrawTextCenter(CX, EXPLORE_BTN_Y, EXPLORE_BTN_H, EXPLORE_BTN_W - 24,
+                     UIT_MID, UIT_SMALL, T(S_EXPED_START), can ? UI_WHITE : UI_INK_SOFT);
+    if (expedToast[0] && deadlinePending(expedToastUntil)) {
+      gfx->fillRoundRect(78, 298, 310, 26, 8, UI_WHITE);
+      uiDrawTextCenter(CX, 298, 26, 296, UIT_MICRO, UIT_MICRO, expedToast, UI_BAR_OK);
+    }
+  } else {
+    const char *place = T(EXPED_PLACE_IDS[gWorld.expedPlace % EXPED_PLACES]);
+    uint16_t rem = worldExpedRemainingSec(pet.lastSeenEpoch, millis());
+    bool ready = worldExpedReady(pet.lastSeenEpoch, millis());
+    uint32_t walked = worldExpedStepsWalked(pet);
+    gfx->fillRoundRect(78, 160, 310, 134, 16, UI_BG_DAY);
+    gfx->drawRoundRect(78, 160, 310, 134, 16, UI_INK);
+    uiDrawTextCenter(CX, 168, 32, 280, UIT_SMALL, UIT_TINY, place, UI_INK);
+    char tbuf[32];
+    snprintf(tbuf, sizeof(tbuf), "%02u:%02u", (unsigned)(rem / 60), (unsigned)(rem % 60));
+    uiDrawTextCenter(CX, 204, 42, 280, UIT_HUGE, UIT_MID,
+                     ready ? T(S_EXPED_CLAIM) : tbuf, ready ? UI_BAR_OK : UI_INK);
+    char sbuf[32];
+    snprintf(sbuf, sizeof(sbuf), "%u / %u", (unsigned)walked, (unsigned)EXPED_STEP_BONUS);
+    uiDrawTextCenter(CX, 254, 24, 280, UIT_MICRO, UIT_MICRO, sbuf, UI_INK_SOFT);
+
+    gfx->fillRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, ready ? UI_BAR_OK : UI_TRACK);
+    gfx->drawRoundRect(EXPLORE_BTN_X, EXPLORE_BTN_Y, EXPLORE_BTN_W, EXPLORE_BTN_H,
+                       16, ready ? UI_INK : UI_INK_SOFT);
+    uiDrawTextCenter(CX, EXPLORE_BTN_Y, EXPLORE_BTN_H, EXPLORE_BTN_W - 24,
+                     UIT_MID, UIT_SMALL, T(S_EXPED_CLAIM), ready ? UI_WHITE : UI_INK_SOFT);
+  }
+  uiDrawTextCenter(CX, 404, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_BG_DAY);
   gfx->flush();
 }
 
@@ -5254,6 +5501,7 @@ void renderTransfer() {
 
 void render() {
   crumbDrop();   // so a crash can name the screen it happened on
+  worldExpedTick(pet.lastSeenEpoch, millis());
   if (transferMode()) {
     renderTransfer();
     return;
@@ -5286,6 +5534,10 @@ void render() {
   }
   if (gameOpen) {
     renderGame();
+    return;
+  }
+  if (fishOpen) {
+    renderFish();
     return;
   }
   if (bagOpen) {
@@ -5337,6 +5589,22 @@ void render() {
     renderExplore();
     return;
   }
+  if (towerOpen) {
+    renderTower();
+    return;
+  }
+  if (raidOpen) {
+    renderRaid();
+    return;
+  }
+  if (townOpen) {
+    renderTown();
+    return;
+  }
+  if (arenaOpen) {
+    renderArena();
+    return;
+  }
   if (gymOpen) {
     if (gymPick) renderRegionPick(RPICK_FOR_GYMS);
     else renderGyms();
@@ -5356,6 +5624,18 @@ void render() {
   }
   if (cardOpen) {
     renderCard();
+    return;
+  }
+  if (quickOpen) {
+    renderQuick();
+    return;
+  }
+  if (teamOpen) {
+    renderTeam();
+    return;
+  }
+  if (worldOpen) {
+    renderWorld();
     return;
   }
   int h = sceneHour();
@@ -5497,7 +5777,7 @@ void render() {
   }
 
   uiChrome();
-  if (menuOpen) drawMenu();
+  if (menuOpen) { drawMenu(); uiDrawRimBar(); }
 
   gfx->flush();
 }
@@ -6925,20 +7205,31 @@ static void foeFromSpecies(Combatant &c, int16_t dex, uint8_t lvl, uint8_t iv) {
 // leader's, so Brock is two-on-two. The caps are applied while BUILDING the
 // combatants, so nothing is ever written back to the stored creature, exactly
 // like ailments.
-static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask) {
+static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask, bool exactLvl = false) {
   btlSquadN = 0;
   btlSquadAt = 0;
   btlPetIn = false;
+  syncSquadOrderFromMask(mask);
   if (maxCount > TRAINER_TEAM_MAX) maxCount = TRAINER_TEAM_MAX;
-  if (!pet.isEgg() && btlSquadN < maxCount && (mask & 1)) {
+  for (uint8_t idx = 0; idx < squadOrderN && btlSquadN < maxCount; idx++) {
+    uint8_t n = squadOrder[idx];
+    if (n > PARTY_SLOTS || !(mask & (1 << n)) || !pickExists(n)) continue;
+    if (n == 0) {
+      if (exactLvl && maxLvl) {
+        combatantFromPetLevel(btlSquad[btlSquadN++], pet, maxLvl);
+      } else {
     combatantFromPet(btlSquad[btlSquadN++], pet, maxLvl);
-    btlPetIn = true;      // the training reward goes to whoever fought for it
-  }
-  for (int i = 0; i < PARTY_SLOTS && btlSquadN < maxCount; i++) {
-    if (party.slots[i].empty() || !(mask & (1 << (i + 1)))) continue;
-    PartyMon m = party.slots[i];
-    if (maxLvl && m.level > maxLvl) m.level = maxLvl;
-    combatantFromParty(btlSquad[btlSquadN++], m);
+      }
+      btlPetIn = true;      // the training reward goes to whoever fought for it
+    } else {
+      PartyMon m = party.slots[n - 1];
+      if (exactLvl && maxLvl) {
+        combatantFromPartyLevel(btlSquad[btlSquadN++], m, maxLvl);
+      } else {
+        if (maxLvl && m.level > maxLvl) m.level = maxLvl;
+        combatantFromParty(btlSquad[btlSquadN++], m);
+      }
+    }
   }
   if (btlSquadN) btlYou = btlSquad[0];
 }
@@ -6947,6 +7238,7 @@ static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask) {
 // PICK_TRAINERS, not TRAINERS -- this answers for the fight being set up, so it
 // must read the region the picker was opened for.
 uint8_t squadCap(uint8_t idx, bool hard) {
+  if (idx == PICK_TOWER || idx == PICK_RAID) return TOWER_TEAM_SIZE;
   if (idx >= TRAINER_COUNT) return TRAINER_TEAM_MAX;   // PICK_LAN: uncapped six
   return hard ? PICK_TRAINERS[idx].count : TRAINER_TEAM_MAX;
 }
@@ -6967,6 +7259,10 @@ void startLinkBattle() {
   btlLink = true;
   btlLinkHost = lan.isHost;
   btlWild = false;
+  btlMode = BTL_STD;
+  btlCustomN = 0;
+  btlWinCoins = 0;
+  btlSwitchPage = 0;
   btlTrainer = -1;
   btlHard = false;
   btlFoeAt = 0;
@@ -6992,24 +7288,39 @@ void startLinkBattle() {
   battleOpen = true;
 }
 
-void startTrainerBattle(uint8_t idx, bool hard) {
+static void startGymBattle(uint8_t idx, bool hard, bool rematch) {
   if (idx >= TRAINER_COUNT || pet.isEgg() || pet.ceremony != CER_NONE) return;
   uint8_t region = gymRegion % GYM_REGIONS;
   const Trainer &tr = TRAINER_SETS[region].list[idx];
+  btlMode = rematch ? BTL_REMATCH : BTL_STD;
+  btlCustomN = 0;
+  btlWinCoins = 0;
+  btlSwitchPage = 0;
+  btlRegion = region;
+  btlLink = false;
+  btlWild = false;
+  btlFoeAt = 0;
   uint8_t top = 0;
   for (int k = 0; k < tr.count; k++)
     if (tr.team[k].level > top) top = tr.team[k].level;
-  // BOTH ladders cap your level to the leader's best. Without it a L73 team
-  // walks every trainer at 100% and the type chart never matters. Hard adds the
-  // size cap on top, plus a smarter AI and better opposing IVs.
-  buildSquad(top, hard ? tr.count : TRAINER_TEAM_MAX, squadMask);
-  if (!btlSquadN) return;
-  btlTrainer = (int8_t)idx;
-  btlRegion = region;
-  btlHard = hard;
-  btlWild = false;
-  btlFoeAt = 0;
-  foeFromSpecies(btlFoe, tr.team[0].dex, tr.team[0].level, hard ? HARD_IV : EASY_IV);
+  if (rematch) {
+    btlCustomN = rematchBuildTeam(region, idx, btlCustomFoes);
+    if (!btlCustomN) return;
+    btlCustomIv = HARD_IV;
+    btlRematchIdx = idx;
+    snprintf(btlCustomName, sizeof(btlCustomName), "%s", tr.name);
+    buildSquad(rematchLevel(top), TRAINER_TEAM_MAX, squadMask);
+    if (!btlSquadN) return;
+    btlTrainer = -1;
+    btlHard = true;
+    foeFromSpecies(btlFoe, btlCustomFoes[0].dex, btlCustomFoes[0].level, btlCustomIv);
+  } else {
+    buildSquad(top, hard ? tr.count : TRAINER_TEAM_MAX, squadMask);
+    if (!btlSquadN) return;
+    btlTrainer = (int8_t)idx;
+    btlHard = hard;
+    foeFromSpecies(btlFoe, tr.team[0].dex, tr.team[0].level, hard ? HARD_IV : EASY_IV);
+  }
   btlMsgCount = 0;
   btlOver = false;
   btlWon = false;
@@ -7030,9 +7341,123 @@ void startTrainerBattle(uint8_t idx, bool hard) {
   battleOpen = true;
 }
 
+void startTrainerBattle(uint8_t idx, bool hard) {
+  startGymBattle(idx, hard, false);
+}
+
+bool startTowerBattle() {
+  if (pet.isEgg() || pet.ceremony != CER_NONE) return false;
+  if (!pickChosen() || pickChosen() > TOWER_TEAM_SIZE) pickDefault(TOWER_TEAM_SIZE);
+  buildSquad(TOWER_LEVEL, TOWER_TEAM_SIZE, squadMask, true);
+  if (!btlSquadN) return false;
+  if (!gWorld.towerSeed) gWorld.towerSeed = (uint32_t)(millis() ^ 0x544F5752UL);
+  TowerTeam tt = {};
+  if (!towerTeamFor(towerFloor(), gWorld.towerSeed, tt) || !tt.count) return false;
+  btlCustomN = tt.count;
+  for (uint8_t i = 0; i < tt.count && i < TRAINER_TEAM_MAX; i++) btlCustomFoes[i] = tt.mon[i];
+  btlCustomIv = tt.iv;
+  snprintf(btlCustomName, sizeof(btlCustomName), "%s #%u", T(S_TOWER), (unsigned)towerFloor());
+  btlMode = BTL_TOWER;
+  btlTrainer = -1;
+  btlHard = tt.smart;
+  btlWild = false;
+  btlLink = false;
+  btlFoeAt = 0;
+  btlSwitchPage = 0;
+  btlWinCoins = 0;
+  foeFromSpecies(btlFoe, btlCustomFoes[0].dex, btlCustomFoes[0].level, btlCustomIv);
+  btlMsgCount = 0;
+  btlOver = false;
+  btlWon = false;
+  btlMenu = 0;
+  btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
+  btlSwapWho = -1;
+  btlFaintUntil[0] = btlFaintUntil[1] = 0;
+  btlEnterUntil[0] = btlEnterUntil[1] = 0;
+  btlHpShown[0] = btlYou.maxHp;
+  btlHpShown[1] = btlFoe.maxHp;
+  btlSyncSprite(0, btlYou);
+  btlSyncSprite(1, btlFoe);
+  audioMusic(MUS_BATTLE);
+  audioCry(btlFoe.dex);
+  btlLungeUntil[0] = btlLungeUntil[1] = 0;
+  btlHitUntil[0] = btlHitUntil[1] = 0;
+  towerOpen = false;
+  battleOpen = true;
+  return true;
+}
+
+bool startRaidBattle() {
+  if (pet.isEgg() || pet.ceremony != CER_NONE) return false;
+  if (raidStage >= RAID_STAGES) return false;
+  if (!pickChosen() || pickChosen() > TOWER_TEAM_SIZE) pickDefault(TOWER_TEAM_SIZE);
+  buildSquad(RAID_LEVEL, TOWER_TEAM_SIZE, squadMask, true);
+  if (!btlSquadN) return false;
+  if (raidStage == 0) {
+    if (!raidSeed) raidSeed = (uint32_t)(millis() ^ 0x52414944UL);
+    for (uint8_t i = 0; i < btlSquadN && i < TOWER_TEAM_SIZE; i++) raidHp[i] = btlSquad[i].maxHp;
+  } else {
+    uint8_t aliveAt = 0xFF;
+    for (uint8_t i = 0; i < btlSquadN && i < TOWER_TEAM_SIZE; i++) {
+      btlSquad[i].hp = (raidHp[i] <= btlSquad[i].maxHp) ? raidHp[i] : btlSquad[i].maxHp;
+      if (btlSquad[i].hp > 0 && aliveAt == 0xFF) aliveAt = i;
+    }
+    if (aliveAt == 0xFF) return false;
+    btlSquadAt = aliveAt;
+    btlYou = btlSquad[btlSquadAt];
+  }
+  int16_t fDex = 1;
+  uint8_t fLvl = RAID_LEVEL;
+  uint8_t fHpPct = 100;
+  raidBuildStageFoe(raidRegion, raidStage, raidSeed, &fDex, &fLvl, &fHpPct);
+  if (raidStage + 1 == RAID_STAGES) raidBossDex = fDex;
+  btlCustomFoes[0].dex = fDex;
+  btlCustomFoes[0].level = fLvl;
+  btlCustomN = 1;
+  btlCustomIv = HARD_IV;
+  snprintf(btlCustomName, sizeof(btlCustomName), T(S_STAGE_FMT), (unsigned)(raidStage + 1));
+  btlMode = BTL_RAID;
+  btlTrainer = -1;
+  btlHard = true;
+  btlWild = false;
+  btlLink = false;
+  btlFoeAt = 0;
+  btlSwitchPage = 0;
+  btlWinCoins = 0;
+  foeFromSpecies(btlFoe, fDex, fLvl, btlCustomIv);
+  btlFoe.maxHp = (uint16_t)(((uint32_t)btlFoe.maxHp * fHpPct) / 100UL);
+  if (btlFoe.maxHp < 20) btlFoe.maxHp = 20;
+  btlFoe.hp = btlFoe.maxHp;
+  btlMsgCount = 0;
+  btlOver = false;
+  btlWon = false;
+  btlMenu = 0;
+  btlWinUntil = 0;
+  btlWinItem = ITEM_NONE;
+  btlSwapWho = -1;
+  btlFaintUntil[0] = btlFaintUntil[1] = 0;
+  btlEnterUntil[0] = btlEnterUntil[1] = 0;
+  btlHpShown[0] = btlYou.maxHp;
+  btlHpShown[1] = btlFoe.maxHp;
+  btlSyncSprite(0, btlYou);
+  btlSyncSprite(1, btlFoe);
+  audioMusic(MUS_BATTLE);
+  audioCry(btlFoe.dex);
+  btlLungeUntil[0] = btlLungeUntil[1] = 0;
+  btlHitUntil[0] = btlHitUntil[1] = 0;
+  raidOpen = false;
+  battleOpen = true;
+  return true;
+}
+
 void startBattle(int16_t dex, uint8_t lvl) {
   if (pet.isEgg() || pet.ceremony != CER_NONE) return;
   if (dex < 1 || dex > DEX_COUNT) return;
+  btlMode = BTL_STD;
+  btlCustomN = 0;
+  btlWinCoins = 0;
+  btlSwitchPage = 0;
   buildSquad(0, TRAINER_TEAM_MAX, 0xFFFF);
   if (!btlSquadN) return;
   // The opponent is built through Pet so it gets the same stat formula and the
@@ -7181,6 +7606,8 @@ static void wildGrantDrops() {
     wildDrops[wildDropN++] = k;
     btlSay(T(S_FOUND_ITEM), itemEntry(k).name);
   }
+  btlWinCoins = (uint32_t)(10 + wildLvl / 3 + (btlHard ? 10 : 0));
+  worldAddCoins(btlWinCoins);
 }
 
 // Where a caught creature goes. It reuses the SAME slot-finding path a farewell
@@ -7354,10 +7781,19 @@ static void btlResolve(uint8_t yourMove) {
     btlSwapWho = 1;
     return;
   }
-  if (btlYou.fainted() && btlSquadAt + 1 < btlSquadN) {
-    btlFaintUntil[0] = deadlineIn(BTL_FAINT_MS);
-    btlSwapWho = 0;
+  if (btlFoe.fainted() && btlTrainer < 0 && btlFoeAt + 1 < btlCustomN) {
+    btlFaintUntil[1] = deadlineIn(BTL_FAINT_MS);
+    btlSwapWho = 1;
     return;
+  }
+  if (btlYou.fainted()) {
+    for (uint8_t k = 0; k < btlSquadN; k++) {
+      if (k != btlSquadAt && !btlSquad[k].fainted()) {
+        btlFaintUntil[0] = deadlineIn(BTL_FAINT_MS);
+        btlSwapWho = 0;
+        return;
+      }
+    }
   }
   if (btlFoe.fainted() || btlYou.fainted()) {
     btlOver = true;
@@ -7365,31 +7801,73 @@ static void btlResolve(uint8_t yourMove) {
     btlNewBadge = false;
     btlTrainGain = 0;
     btlWinItem = ITEM_NONE;
-    if (btlWon && btlTrainer >= 0 && !pet.hasBadge(btlRegion, btlTrainer, btlHard)) {
+    btlWinCoins = 0;
+    if (btlMode == BTL_RAID) {
+      btlSquad[btlSquadAt] = btlYou;
+      for (uint8_t i = 0; i < btlSquadN && i < TOWER_TEAM_SIZE; i++) raidHp[i] = btlSquad[i].hp;
+    }
+    if (btlMode == BTL_STD && btlWon && btlTrainer >= 0 && !pet.hasBadge(btlRegion, btlTrainer, btlHard)) {
       pet.winBadge(btlRegion, btlTrainer, btlHard);
       btlNewBadge = true;
     }
-    // A badge and nothing else made the ladder a one-way checklist. A win now
-    // trains the creature that fought for it -- so a leader you can already
-    // beat is worth returning to. It goes to the LIVE pet only: banked members
-    // are frozen at the level and training they were banked with, and battling
-    // already costs the live pet energy, which is what rate-limits the grind
-    // without needing a cooldown.
-    if (btlWon && btlTrainer >= 0 && btlPetIn) {
-      // Later leaders are worth more, and hard mode is worth roughly double.
-      uint8_t amt = (btlHard ? 6 + random(5) : 3 + random(3)) + btlTrainer / 3;
+    if (btlWon && (btlTrainer >= 0 || btlMode == BTL_REMATCH) && btlPetIn) {
+      uint8_t baseTrn = btlTrainer >= 0 ? (uint8_t)btlTrainer : btlRematchIdx;
+      uint8_t amt = (btlHard ? 6 + random(5) : 3 + random(3)) + baseTrn / 3;
       btlTrainGain = pet.rewardTraining(amt, btlTrainWhich);
     }
-    if (btlWon && !btlLink && btlTrainer >= 0)
+    if (btlWon && !btlLink && btlTrainer >= 0) {
       btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
+      btlWinCoins = (uint32_t)(30 + (uint32_t)btlTrainer * 10 + (btlHard ? 40 : 0));
+      worldAddCoins(btlWinCoins);
+    }
     audioMusic(btlWon ? MUS_VICTORY : MUS_NONE);
     if (btlWon) sfxPlay(SFX_VICTORY);
-    // Tell the peer before anything else: if we stop here without sending, the
-    // other device sits on a battle that will never take another turn.
     if (btlLink && btlLinkHost) lan.sendEnd(btlWon);
     if (btlLink) { btlSay("%s", btlWon ? T(S_BTL_WIN) : T(S_BTL_LOSE)); return; }
-    // A wild win reports its drops as narration rather than on the win screen:
-    // that screen is the badge ceremony, and it has no badge to show.
+    if (btlMode == BTL_REMATCH) {
+      if (btlWon) {
+        rematchRecordWin(btlRegion, btlRematchIdx);
+        btlWinCoins = (uint32_t)(120 + (uint32_t)btlRematchIdx * 15);
+        worldAddCoins(btlWinCoins);
+        btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
+        btlWinUntil = deadlineIn(60000);
+        return;
+      }
+      btlSay("%s", T(S_BTL_LOSE));
+      return;
+    }
+    if (btlMode == BTL_TOWER) {
+      if (btlWon) {
+        uint32_t c = 0; ItemKey drop = ITEM_NONE;
+        towerOnWin(pet, bag, &c, &drop);
+        btlWinCoins = c; btlWinItem = drop;
+        btlSay(T(S_COINS_FMT), (unsigned)c);
+      } else {
+        towerOnLoss();
+        btlSay("%s", T(S_BTL_LOSE));
+      }
+      return;
+    }
+    if (btlMode == BTL_RAID) {
+      if (btlWon) {
+        if (raidStage + 1 < RAID_STAGES) {
+          raidStage++;
+          btlSay("%s", T(S_BTL_WIN));
+        } else {
+          uint32_t c = 0; ItemKey drop = ITEM_NONE;
+          raidOnClear(pet, bag, &c, &drop);
+          btlWinCoins = c; btlWinItem = drop;
+          raidStage = RAID_STAGES;
+          raidBossCatchReady = true;
+          btlSay(T(S_COINS_FMT), (unsigned)c);
+        }
+      } else {
+        raidStage = 0;
+        raidBossCatchReady = false;
+        btlSay("%s", T(S_BTL_LOSE));
+      }
+      return;
+    }
     if (btlWon && btlWild) { btlSay("%s", T(S_BTL_WIN)); wildGrantDrops(); return; }
     if (btlWon && btlTrainer >= 0) { btlWinUntil = deadlineIn(60000); return; }
     btlSay("%s", T(S_BTL_LOSE));
@@ -7490,7 +7968,7 @@ static void btlEaseBars() {
 // The moment the ladder builds toward. It used to be one more line in the same
 // message box as "It's super effective!", with the badge awarded silently.
 void renderWin() {
-  const Trainer &t = BTL_TRAINERS[btlTrainer];
+  const char *foeTitle = (btlTrainer >= 0) ? BTL_TRAINERS[btlTrainer].name : btlCustomName;
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
@@ -7500,14 +7978,14 @@ void renderWin() {
   gfx->print(T(S_BTL_WIN));
 
   char l[40];
-  snprintf(l, sizeof(l), T(S_BTL_BEAT), t.name);
+  snprintf(l, sizeof(l), T(S_BTL_BEAT), foeTitle);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
   gfx->setCursor(CX - (int)strlen(l) * 6, 96);
   gfx->print(l);
 
   // the badge, large, with the hard-mode halo if that is how it was won
-  if (btlTrainer < TRAINER_GYMS) {
+  if (btlTrainer >= 0 && btlTrainer < TRAINER_GYMS) {
     int by = 190;
     if (btlHard) {
       for (int r = 62; r >= 56; r--) gfx->drawCircle(CX, by, r, r % 2 ? 0xFEA0 : 0xFF60);
@@ -7562,6 +8040,13 @@ void renderWin() {
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 326);
     gfx->print(T(S_WIN_MAXED));
+  }
+  if (btlWinCoins > 0 && btlWinItem == ITEM_NONE) {
+    snprintf(l, sizeof(l), T(S_COINS_FMT), (unsigned)btlWinCoins);
+    gfx->setTextColor(UI_BAR_WARN);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 350);
+    gfx->print(l);
   }
   if (btlWinItem != ITEM_NONE) {
     snprintf(l, sizeof(l), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
@@ -7686,9 +8171,13 @@ void renderBattle() {
     }
   } else if (btlMenu == 2) {
     drawBtlBack();
+    uint8_t pages = btlSwitchPages();
+    if (btlSwitchPage >= pages) btlSwitchPage = pages - 1;
     // who to bring on instead; the current one and anything fainted is inert
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      int x = BTL_CELL_X(i), y = BTL_CELL_Y(i);
+    for (uint8_t slot = 0; slot < 4; slot++) {
+      uint8_t i = (uint8_t)(btlSwitchPage * 4 + slot);
+      if (i >= btlSquadN) break;
+      int x = BTL_CELL_X(slot), y = BTL_CELL_Y(slot);
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       bool usable = (i != btlSquadAt) && !m.fainted();
       gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, usable ? UI_BG_DAY : UI_TRACK);
@@ -7718,7 +8207,7 @@ void renderBattle() {
       }
     }
   }
-  if (btlMenu == 3) uiDrawRimBar();   // the bag pages: say so, as every list does
+  if (btlMenu == 3 || (btlMenu == 2 && btlSwitchPages() > 1)) uiDrawRimBar();
   gfx->flush();
 }
 
@@ -7737,7 +8226,7 @@ static void btlDoSwap() {
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = deadlineIn(BTL_ENTER_MS);
     btlSay(T(S_BTL_SENDS), lan.peerName, btlFoe.name);
-  } else if (btlSwapWho == 1) {
+  } else if (btlSwapWho == 1 && btlTrainer >= 0) {
     const Trainer &t = BTL_TRAINERS[btlTrainer];
     btlFoeAt++;
     foeFromSpecies(btlFoe, t.team[btlFoeAt].dex, t.team[btlFoeAt].level,
@@ -7747,9 +8236,23 @@ static void btlDoSwap() {
     btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
     btlEnterUntil[1] = deadlineIn(BTL_ENTER_MS);
     btlSay(T(S_BTL_SENDS), t.name, btlFoe.name);
+  } else if (btlSwapWho == 1 && btlCustomN > 0) {
+    btlFoeAt++;
+    foeFromSpecies(btlFoe, btlCustomFoes[btlFoeAt].dex, btlCustomFoes[btlFoeAt].level, btlCustomIv);
+    btlHpShown[1] = btlFoe.maxHp;
+    btlSyncSprite(1, btlFoe);
+    btlLungeUntil[1] = btlHitUntil[1] = btlFaintUntil[1] = 0;
+    btlEnterUntil[1] = deadlineIn(BTL_ENTER_MS);
+    btlSay(T(S_BTL_SENDS), btlCustomName, btlFoe.name);
   } else if (btlSwapWho == 0) {
     btlSquad[btlSquadAt] = btlYou;     // remember how battered it was
-    btlSquadAt++;
+    for (uint8_t k = 1; k <= btlSquadN; k++) {
+      uint8_t nxt = (uint8_t)((btlSquadAt + k) % btlSquadN);
+      if (nxt != btlSquadAt && !btlSquad[nxt].fainted()) {
+        btlSquadAt = nxt;
+        break;
+      }
+    }
     btlYou = btlSquad[btlSquadAt];
     btlHpShown[0] = btlYou.hp;
     btlSyncSprite(0, btlYou);
@@ -7832,6 +8335,10 @@ static void btlRun() {
   btlFreeSprites();
   audioMusic(MUS_NONE);
   if (btlLink) { lanLeave(); btlLink = false; lanOpen = true; }
+  else if (btlMode == BTL_TOWER) { towerOnLoss(); towerOpen = true; }
+  else if (btlMode == BTL_RAID) { raidStage = 0; raidBossCatchReady = false; raidOpen = true; }
+  else if (btlMode == BTL_REMATCH) { gymOpen = true; }
+  btlMode = BTL_STD;
   battleOpen = false;
   btlWild = false;
   btlMenu = 0;
@@ -7845,6 +8352,8 @@ void battleTap(int16_t x, int16_t y) {
     battleOpen = false;
     btlWild = false;
     if (btlLink) { btlLink = false; lanOpen = true; }
+    else if (btlMode == BTL_REMATCH) { gymOpen = true; }
+    btlMode = BTL_STD;
     return;
   }
   if (btlMsgCount) {          // one readable event per tap; never skip queued text
@@ -7863,6 +8372,10 @@ void battleTap(int16_t x, int16_t y) {
       // Back to the LAN screen rather than all the way out: that is where a
       // rematch is offered, and re-pairing for every fight would be tedious.
       if (btlLink) { btlLink = false; lanOpen = true; }
+      else if (btlMode == BTL_TOWER) { towerOpen = true; }
+      else if (btlMode == BTL_RAID) { raidOpen = true; }
+      else if (btlMode == BTL_REMATCH) { gymOpen = true; }
+      btlMode = BTL_STD;
       return;
     }
     if (btlSwapWho >= 0) btlDoSwap();   // the replacement arrives on this beat
@@ -7874,7 +8387,7 @@ void battleTap(int16_t x, int16_t y) {
       if (btlLink) { sfxPlay(SFX_DENY); return; }   // see renderBattle
       sfxPlay(SFX_TAP); btlMenu = 3; btlBagPage = 0; return;
     }
-    if (btlCellHit(2, x, y)) { sfxPlay(SFX_TAP); btlMenu = 2; return; }
+    if (btlCellHit(2, x, y)) { sfxPlay(SFX_TAP); btlMenu = 2; btlSwitchPage = 0; return; }
     if (btlCellHit(3, x, y)) { btlRun(); return; }
     return;
   }
@@ -7907,8 +8420,12 @@ void battleTap(int16_t x, int16_t y) {
   }
   if (btlMenu == 2) {
     if (btlBackTap(x, y)) return;
-    for (uint8_t i = 0; i < btlSquadN && i < 4; i++) {
-      if (!btlCellHit(i, x, y)) continue;
+    uint8_t pages = btlSwitchPages();
+    if (btlSwitchPage >= pages) btlSwitchPage = pages - 1;
+    for (uint8_t slot = 0; slot < 4; slot++) {
+      uint8_t i = (uint8_t)(btlSwitchPage * 4 + slot);
+      if (i >= btlSquadN) break;
+      if (!btlCellHit(slot, x, y)) continue;
       const Combatant &m = (i == btlSquadAt) ? btlYou : btlSquad[i];
       if (i == btlSquadAt || m.fainted()) { sfxPlay(SFX_DENY); return; }
       sfxPlay(SFX_TAP);
@@ -8577,14 +9094,39 @@ uint8_t pickCandidates() {
 // Trims the selection to the first `cap` candidates. The default used to be
 // "everything", which with a live pet plus six banked is seven against a cap of
 // six -- so the screen opened already invalid.
-void pickDefault(uint8_t cap) {
-  squadMask = 0;
-  uint8_t taken = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS && taken < cap; n++)
-    if (pickExists(n)) { squadMask |= (1 << n); taken++; }
+uint8_t pickOrderOf(uint8_t n) {
+  for (uint8_t i = 0; i < squadOrderN; i++)
+    if (squadOrder[i] == n) return (uint8_t)(i + 1);
+  return 0;
 }
 
-static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
+void syncSquadOrderFromMask(uint16_t mask) {
+  uint8_t w = 0;
+  for (uint8_t i = 0; i < squadOrderN; i++) {
+    uint8_t n = squadOrder[i];
+    if (n <= PARTY_SLOTS && pickExists(n) && (mask & (1 << n)))
+      squadOrder[w++] = n;
+  }
+  for (uint8_t n = 0; n <= PARTY_SLOTS && w <= PARTY_SLOTS; n++) {
+    if (!pickExists(n) || !(mask & (1 << n))) continue;
+    bool present = false;
+    for (uint8_t j = 0; j < w; j++) if (squadOrder[j] == n) { present = true; break; }
+    if (!present) squadOrder[w++] = n;
+  }
+  squadOrderN = w;
+}
+
+void pickDefault(uint8_t cap) {
+  squadMask = 0;
+  squadOrderN = 0;
+  for (uint8_t n = 0; n <= PARTY_SLOTS && squadOrderN < cap; n++) {
+    if (!pickExists(n)) continue;
+    squadMask |= (1 << n);
+    squadOrder[squadOrderN++] = n;
+  }
+}
+
+static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl, bool exactLvl = false) {
   bool on = (squadMask & (1 << n)) != 0;
   int16_t dex; uint16_t lvl; const char *nm; bool shiny;
   if (n == 0) {
@@ -8595,7 +9137,8 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
     dex = m.dex; lvl = m.level; shiny = m.shiny;
     nm = m.nick[0] ? m.nick : DEX_TBL[dex].name;
   }
-  if (capLvl && lvl > capLvl) lvl = capLvl;   // show the level it will FIGHT at
+  if (exactLvl && capLvl) lvl = capLvl;
+  else if (capLvl && lvl > capLvl) lvl = capLvl;   // show the level it will FIGHT at
   gfx->fillRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, on ? UI_BG_DAY : UI_TRACK);
   gfx->drawRoundRect(x, y, PICK_CELL_W, PICK_CELL_H, 10, on ? UI_INK : 0x8410);
   const uint8_t *th = thumbs.get(dex);
@@ -8613,25 +9156,43 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl) {
     uiDrawTextLeft(x + 52, y + 56, 13, 90, UIT_MICRO, UIT_MICRO, typeName(d.type2), tcol);
   }
   if (on) {
+    uint8_t ord = pickOrderOf(n);
+    char ob[4];
+    snprintf(ob, sizeof(ob), "%u", ord ? ord : 1);
     gfx->fillCircle(x + PICK_CELL_W - 16, y + 16, 9, UI_BAR_OK);
-    uiDrawTextCenter(x + PICK_CELL_W - 16, y + 8, 16, 16, UIT_MICRO, UIT_MICRO, "*", UI_BG_DAY);
+    uiDrawTextCenter(x + PICK_CELL_W - 16, y + 8, 16, 16, UIT_MICRO, UIT_MICRO, ob, UI_BG_DAY);
   }
 }
 
 void renderPick() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  syncSquadOrderFromMask(squadMask);
   uint8_t cap = squadCap(pickTrainer, pickHard);
   uint8_t top = 0;          // the level cap shown on each cell; 0 = uncapped
+  bool exactLvl = false;
   char head[40];
   if (pickTrainer == PICK_LAN) {
     snprintf(head, sizeof(head), "%s: %s", T(S_LAN),
              lanWantHost ? T(S_LAN_HOST) : T(S_LAN_JOIN));
+  } else if (pickTrainer == PICK_TOWER) {
+    top = TOWER_LEVEL;
+    exactLvl = true;
+    snprintf(head, sizeof(head), "%s  Lv.%u x%u", T(S_TOWER), top, (unsigned)TOWER_TEAM_SIZE);
+  } else if (pickTrainer == PICK_RAID) {
+    top = RAID_LEVEL;
+    exactLvl = true;
+    snprintf(head, sizeof(head), "%s  Lv.%u x%u", T(S_DEN_RAID), top, (unsigned)TOWER_TEAM_SIZE);
   } else {
     const Trainer &t = PICK_TRAINERS[pickTrainer];
     for (int k = 0; k < t.count; k++)
       if (t.team[k].level > top) top = t.team[k].level;
-    snprintf(head, sizeof(head), "%s  Lv.%u x%u", t.name, top, t.count);
+    if (gymRematch) {
+      top = rematchLevel(top);
+      snprintf(head, sizeof(head), "%s  Lv.%u", t.name, top);
+    } else {
+      snprintf(head, sizeof(head), "%s  Lv.%u x%u", t.name, top, t.count);
+    }
   }
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
@@ -8649,7 +9210,7 @@ void renderPick() {
     if (!pickExists(n)) continue;
     if (seen++ < pickPage * PICK_PER_PAGE) continue;
     if (drawn >= PICK_PER_PAGE) break;
-    drawPickCell(n, PICK_X(drawn), PICK_Y(drawn), top);
+    drawPickCell(n, PICK_X(drawn), PICK_Y(drawn), top, exactLvl);
     drawn++;
   }
 
@@ -8674,8 +9235,10 @@ void pickTap(int16_t x, int16_t y) {
       x >= PICK_BACK_X && x <= PICK_BACK_X + PICK_BTN_W) {   // BACK
     sfxPlay(SFX_TAP);
     pickOpen = false;
-    if (pickTrainer == PICK_LAN) { lanOpen = true; }
-    else { gymOpen = true; }
+    if (pickTrainer == PICK_LAN) lanOpen = true;
+    else if (pickTrainer == PICK_TOWER) towerOpen = true;
+    else if (pickTrainer == PICK_RAID) raidOpen = true;
+    else gymOpen = true;
     return;
   }
   if (y >= PICK_GO_Y && y <= PICK_GO_Y + PICK_BTN_H &&
@@ -8685,21 +9248,20 @@ void pickTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     pickOpen = false;
     if (pickTrainer == PICK_LAN) {
-      // The squad is chosen BEFORE the radio comes up, so what gets offered to
-      // the peer is what the player picked -- lanOffer() builds lan.mine from
-      // squadMask, and the fight is then rebuilt from lan.mine rather than from
-      // the party (see startLinkBattle).
       lanOffer(lanWantHost);
       lanOpen = true;
       return;
     }
-    // The fight has to be the one the picker just showed you. startTrainerBattle()
-    // snapshots gymRegion into btlRegion, so handing the picker's own region back
-    // to the chooser here is what keeps the cap you were shown, the leader you
-    // were shown and the ladder the badge lands on all the same region -- without
-    // giving the function a second source of truth to disagree with.
+    if (pickTrainer == PICK_TOWER) {
+      startTowerBattle();
+      return;
+    }
+    if (pickTrainer == PICK_RAID) {
+      startRaidBattle();
+      return;
+    }
     gymRegion = pickRegion;
-    startTrainerBattle(pickTrainer, pickHard);
+    startGymBattle(pickTrainer, pickHard, gymRematch);
     return;
   }
   uint8_t seen = 0, drawn = 0;
@@ -8711,6 +9273,7 @@ void pickTap(int16_t x, int16_t y) {
     drawn++;
     if (x < cx0 || x > cx0 + PICK_CELL_W || y < cy0 || y > cy0 + PICK_CELL_H) continue;
     squadMask ^= (1 << n);
+    syncSquadOrderFromMask(squadMask);
     sfxPlay(SFX_TAP);
     return;
   }
@@ -8883,12 +9446,13 @@ void renderGyms() {
   // from, so it was both redundant and in the way.
   // difficulty pill: hard caps YOUR team to the leader's size and level, so it
   // is a different ladder with its own badges rather than a damage multiplier
-  const char *dif = T(gymHard ? S_HARD : S_EASY);
+  if (gymRematch && !rematchUnlocked(pet, gymRegion)) gymRematch = false;
+  const char *dif = gymRematch ? T(S_REMATCH) : T(gymHard ? S_HARD : S_EASY);
   int dw = (int)strlen(dif) * 12 + 48;      // wider as well as taller
   if (dw < 120) dw = 120;
-  gfx->fillRoundRect(CX - dw / 2, GYMDIF_Y, dw, GYMDIF_H, 12,
-                     gymHard ? UI_BAR_BAD : UI_TRACK);
-  gfx->setTextColor(gymHard ? UI_BG_DAY : UI_INK);
+  uint16_t dBg = gymRematch ? UI_BAR_WARN : (gymHard ? UI_BAR_BAD : UI_TRACK);
+  gfx->fillRoundRect(CX - dw / 2, GYMDIF_Y, dw, GYMDIF_H, 12, dBg);
+  gfx->setTextColor((gymHard && !gymRematch) ? UI_BG_DAY : UI_INK);
   gfx->setTextSize(2);
   gfx->setCursor(CX - (int)strlen(dif) * 6, GYMDIF_Y + 14);
   gfx->print(dif);
@@ -8899,8 +9463,8 @@ void renderGyms() {
     const Trainer &t = TRAINERS[idx];
     int rx, y, rw, rh;
     gymRowRect(i, &rx, &y, &rw, &rh);
-    bool done = pet.hasBadge(gymRegion, idx, gymHard);
-    bool open_ = gymUnlocked(idx, gymHard);
+    bool done = gymRematch ? rematchTrainerWon(gymRegion, idx) : pet.hasBadge(gymRegion, idx, gymHard);
+    bool open_ = gymRematch ? rematchTrainerOpen(pet, gymRegion, idx) : gymUnlocked(idx, gymHard);
     gfx->fillRoundRect(rx, y, rw, rh, 10, done ? UI_TRACK : UI_BG_DAY);
     gfx->drawRoundRect(rx, y, rw, rh, 10, open_ ? UI_INK : UI_TRACK);
     uiDrawTextLeft(rx + 14, y + 5, 20, rw - 44, UIT_SMALL, UIT_TINY,
@@ -8909,10 +9473,12 @@ void renderGyms() {
                    open_ ? t.place : T(S_LOCKED), UI_INK_SOFT);
     // the level of the strongest creature: the honest measure of the wall
     uint8_t top = 0;
+    uint8_t cnt = t.count;
     for (int k = 0; k < t.count; k++)
       if (t.team[k].level > top) top = t.team[k].level;
+    if (gymRematch) top = rematchLevel(top);
     char lv[16];
-    snprintf(lv, sizeof(lv), "Lv.%u x%u", top, t.count);
+    snprintf(lv, sizeof(lv), "Lv.%u x%u", top, cnt);
     uiDrawTextRight(rx + rw - 14, y + 27, 15, 92, UIT_MICRO, UIT_MICRO,
                     lv, done ? UI_BAR_OK : (open_ ? UI_INK : UI_TRACK));
     if (done) {
@@ -9333,14 +9899,38 @@ void renderCard() {
 
 // ---------- menu overlay ----------
 
+// ---------- shared Wear-OS Option 1 geometry & launcher ----------
+
+void uiHubCardRect(int idx, int *x, int *y, int *w, int *h) {
+  const int cw = 160, ch = 110, gx = 12, gy = 12;
+  const int x0 = CX - cw - gx / 2;
+  const int y0 = 104;
+  int col = idx & 1, row = (idx >> 1) & 1;
+  if (x) *x = x0 + col * (cw + gx);
+  if (y) *y = y0 + row * (ch + gy);
+  if (w) *w = cw;
+  if (h) *h = ch;
+}
+
+void uiMenuRowRect(int slot, int *x, int *y, int *w, int *h) {
+  int ry = MENU_ROW_Y(slot);
+  int half = uiSafeHalfWidthFor(ry, ry + MENU_ROW_H) - 22;
+  if (x) *x = CX - half;
+  if (y) *y = ry;
+  if (w) *w = half * 2;
+  if (h) *h = MENU_ROW_H;
+}
+
 // Row labels are built fresh each frame because two of them carry live counts.
 static void menuRowLabel(int i, char *out, size_t n) {
   switch (i) {
-    case MENU_STATS: snprintf(out, n, "%s", T(S_STATS)); break;
-    case MENU_BAG:   snprintf(out, n, "%s", T(S_BAG)); break;
-    case MENU_DEX:   snprintf(out, n, T(S_POKEDEX_FMT),
-                              pet.dexCountIn(DEXV_COMPLETE, false, 1, DEX_COUNT), DEX_COUNT); break;
+    case MENU_STATS:    snprintf(out, n, "%s", T(S_STATS)); break;
+    case MENU_BAG:      snprintf(out, n, "%s", T(S_BAG)); break;
+    case MENU_DEX:      snprintf(out, n, T(S_POKEDEX_FMT),
+                                 pet.dexCountIn(DEXV_COMPLETE, false, 1, DEX_COUNT), DEX_COUNT); break;
     case MENU_JUKE:     snprintf(out, n, "%s", T(S_JUKEBOX)); break;
+    case MENU_MEDALS:   snprintf(out, n, "%s", T(S_GOALS)); break;
+    case MENU_TOWN:     snprintf(out, n, "%s", T(S_TOWN)); break;
     case MENU_SETTINGS: snprintf(out, n, "%s", T(S_SETTINGS)); break;
     case MENU_RETIRE:   snprintf(out, n, "%s", T(S_RETIRE)); break;
     default:            snprintf(out, n, "%s", T(S_CLOSE)); break;
@@ -9350,28 +9940,843 @@ static void menuRowLabel(int i, char *out, size_t n) {
 int uiMenuRowCenterY(int i) { return MENU_ROW_Y(i) + MENU_ROW_H / 2; }
 
 void drawMenu() {
-  // dim the game behind the panel so the overlay reads as modal, and so it is
-  // obvious that tapping the darkened area is a way out
-  for (int y = 0; y < 466; y += 2)
-    gfx->drawFastHLine(0, y, 466, gNight ? 0x0000 : 0x2104);
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
-  gfx->fillRoundRect(MENU_X, MENU_Y, MENU_W, MENU_H, 18, UI_WHITE);
-  gfx->drawRoundRect(MENU_X, MENU_Y, MENU_W, MENU_H, 18, UI_INK);
+  char cBuf[24];
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  uiDrawTextCenter(CX, 44, 24, 240, UIT_SMALL, UIT_TINY, cBuf, UI_BAR_WARN);
 
-  for (int i = 0; i < MENU_ROWS; i++) {
-    int y = MENU_ROW_Y(i);
-    bool close = (i == MENU_CLOSE);
-    bool dead = (i == MENU_RETIRE && !pet.canRetireNow());   // an egg or a companion
+  if (menuPage >= MENU_PAGES) menuPage = 0;
+  for (int slot = 0; slot < MENU_PER_PAGE; slot++) {
+    int i = menuPage * MENU_PER_PAGE + slot;
+    if (i >= MENU_ROWS) break;
+    int rx, ry, rw, rh;
+    uiMenuRowRect(slot, &rx, &ry, &rw, &rh);
+    bool dead = (i == MENU_RETIRE && !pet.canRetireNow());
     bool retire = (i == MENU_RETIRE && !dead);
-    gfx->fillRoundRect(MENU_X + 12, y, MENU_W - 24, MENU_ROW_H, 12,
-                       retire ? UI_BAR_BAD : close || dead ? UI_TRACK : UI_BG_DAY);
-    gfx->drawRoundRect(MENU_X + 12, y, MENU_W - 24, MENU_ROW_H, 12, UI_INK);
-    char lbl[28];
+    uint16_t fill = retire ? UI_BAR_BAD : (dead ? UI_TRACK : UI_WHITE);
+    uint16_t ink = retire ? UI_WHITE : (dead ? UI_INK_SOFT : UI_INK);
+    gfx->fillRoundRect(rx, ry, rw, rh, rh / 2, fill);
+    gfx->drawRoundRect(rx, ry, rw, rh, rh / 2, UI_INK);
+    char lbl[32];
     menuRowLabel(i, lbl, sizeof(lbl));
-    gfx->setTextColor(retire ? UI_WHITE : UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(lbl) * 6, y + MENU_ROW_H / 2 - 8);
-    gfx->print(lbl);
+    uiDrawTextCenter(CX, ry, rh, rw - 28, UIT_SMALL, UIT_TINY, lbl, ink);
+  }
+
+  gfx->fillRoundRect(CX - 90, MENU_BTN_Y, 180, MENU_BTN_H, 23, UI_TRACK);
+  gfx->drawRoundRect(CX - 90, MENU_BTN_Y, 180, MENU_BTN_H, 23, UI_INK);
+  uiDrawTextCenter(CX, MENU_BTN_Y, MENU_BTN_H, 160, UIT_SMALL, UIT_TINY,
+                   T(menuPage == 0 ? S_MORE : S_TOP), UI_INK);
+  uiDrawTextCenter(CX, 410, 24, 180, UIT_SMALL, UIT_MICRO, T(S_CLOSE), UI_INK_SOFT);
+}
+
+void menuTap(int16_t x, int16_t y) {
+  if (menuPage >= MENU_PAGES) menuPage = 0;
+  for (int slot = 0; slot < MENU_PER_PAGE; slot++) {
+    int i = menuPage * MENU_PER_PAGE + slot;
+    if (i >= MENU_ROWS) break;
+    int rx, ry, rw, rh;
+    uiMenuRowRect(slot, &rx, &ry, &rw, &rh);
+    if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+    if (i == MENU_RETIRE && !pet.canRetireNow()) { sfxPlay(SFX_DENY); return; }
+    menuOpen = false;
+    menuPage = 0;
+    sfxPlay(SFX_TAP);
+    switch (i) {
+      case MENU_STATS:  cardPage = 1; cardOpen = true; break;
+      case MENU_BAG:    bagPage = 0; bagOpen = true; break;
+      case MENU_DEX:    galleryOpen = true; galleryPick = true; galleryPage = 0; rpickPage = 0; galleryDirty = true; break;
+      case MENU_JUKE:   openJukebox(); break;
+      case MENU_MEDALS: medalsPage = 0; medalsOpen = true; break;
+      case MENU_TOWN:   townView = 0; townOpen = true; break;
+      case MENU_SETTINGS: openClock(); break;
+      case MENU_RETIRE: confirmUntil = deadlineIn(10000); break;
+    }
+    return;
+  }
+  if (x >= CX - 90 && x <= CX + 90 && y >= MENU_BTN_Y && y <= MENU_BTN_Y + MENU_BTN_H) {
+    menuPage = (uint8_t)((menuPage + 1) % MENU_PAGES);
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (y > 402) {
+    menuOpen = false;
+    menuPage = 0;
+    sfxPlay(SFX_TAP);
+  }
+}
+
+void exploreViewTap(int16_t x, int16_t y) {
+  if (y >= EXPED_TAB_Y && y <= EXPED_TAB_Y + EXPED_TAB_H &&
+      x >= EXPED_TAB_X && x <= EXPED_TAB_X + EXPED_TAB_W) {
+    expedTab = (x >= CX);
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (y > 404) {
+    if (expedTab) expedTab = false;
+    else { exploreOpen = false; worldOpen = true; }
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (!expedTab) {
+    int8_t dir = exploreRegionHit(x, y);
+    if (dir) { exploreStepRegion(dir); sfxPlay(SFX_TAP); return; }
+    if (y >= EXPLORE_DIF_Y && y <= EXPLORE_DIF_Y + EXPLORE_DIF_H &&
+        x >= CX - 110 && x <= CX + 110) {
+      exploreHard = !exploreHard;
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    if (x >= EXPLORE_BTN_X - EXPLORE_BTN_PAD && x <= EXPLORE_BTN_X + EXPLORE_BTN_W + EXPLORE_BTN_PAD &&
+        y >= EXPLORE_BTN_Y - EXPLORE_BTN_PAD && y <= EXPLORE_BTN_Y + EXPLORE_BTN_H + EXPLORE_BTN_PAD) {
+      if (startWildBattle(currentExploreRegion(), exploreHard)) {
+        exploreOpen = false;
+        sfxPlay(SFX_TAP);
+      } else {
+        sfxPlay(SFX_DENY);
+      }
+      return;
+    }
+    return;
+  }
+  if (!worldExpedActive()) {
+    if (y >= 160 && y <= 228 && x >= 78 && x <= 388) {
+      if (x < CX) expedPickPlace = (uint8_t)((expedPickPlace + EXPED_PLACES - 1) % EXPED_PLACES);
+      else expedPickPlace = (uint8_t)((expedPickPlace + 1) % EXPED_PLACES);
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    const int dw = 96, gap = 11, dx0 = CX - (dw * 3 + gap * 2) / 2;
+    if (y >= 242 && y <= 294) {
+      for (int i = 0; i < EXPED_DURS; i++) {
+        int bx = dx0 + i * (dw + gap);
+        if (x >= bx && x <= bx + dw) { expedPickDur = (uint8_t)i; sfxPlay(SFX_TAP); return; }
+      }
+    }
+    if (x >= EXPLORE_BTN_X && x <= EXPLORE_BTN_X + EXPLORE_BTN_W &&
+        y >= EXPLORE_BTN_Y && y <= EXPLORE_BTN_Y + EXPLORE_BTN_H) {
+      if (worldExpedStart(pet, expedPickPlace, expedPickDur, pet.lastSeenEpoch, millis())) {
+        pet.saveNow();
+        expedToast[0] = 0;
+        sfxPlay(SFX_TAP);
+      } else {
+        sfxPlay(SFX_DENY);
+      }
+      return;
+    }
+  } else {
+    if (x >= EXPLORE_BTN_X && x <= EXPLORE_BTN_X + EXPLORE_BTN_W &&
+        y >= EXPLORE_BTN_Y && y <= EXPLORE_BTN_Y + EXPLORE_BTN_H) {
+      ItemKey drops[3];
+      uint8_t dn = 0;
+      uint32_t coins = 0;
+      if (worldExpedClaim(pet, bag, pet.lastSeenEpoch, millis(), drops, &dn, &coins)) {
+        pet.saveNow();
+        if (dn > 0) snprintf(expedToast, sizeof(expedToast), "+%uC  %s", (unsigned)coins, itemEntry(drops[0]).name);
+        else snprintf(expedToast, sizeof(expedToast), T(S_COINS_FMT), (unsigned)coins);
+        expedToastUntil = deadlineIn(4000);
+        sfxPlay(SFX_MEDAL);
+      } else {
+        sfxPlay(SFX_DENY);
+      }
+    }
+  }
+}
+
+void renderTeam() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_TEAM), UI_INK);
+  char sub[28];
+  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  uiDrawTextCenter(CX, 70, 20, 220, UIT_TINY, UIT_MICRO, sub, UI_BAR_WARN);
+
+  int pCount = !pet.isEgg() ? 1 : 0;
+  for (int i = 0; i < PARTY_SLOTS; i++) if (!party.slots[i].empty()) pCount++;
+  int bCount = 0;
+  if (party.box.data()) for (int i = 0; i < BOX_SLOTS; i++) if (!party.box[i].empty()) bCount++;
+
+  char l0[20], l1[20], l2[20], l3[20];
+  snprintf(l0, sizeof(l0), "%d / %d", pCount, PARTY_SLOTS + 1);
+  snprintf(l1, sizeof(l1), "%d / %d", bCount, BOX_SLOTS);
+  snprintf(l2, sizeof(l2), T(S_BADGES_FMT), pet.badgeCount(false));
+  snprintf(l3, sizeof(l3), "%u", (unsigned)pet.streak);
+
+  const char *titles[4] = { T(S_PARTY), "BOX", pet.trainerName[0] ? pet.trainerName : "TRAINER", T(S_GOALS) };
+  const char *subs[4] = { l0, l1, l2, l3 };
+  static const uint16_t ACC[4] = { 0x3C7E, 0x2D52, 0xFB28, 0xD2D8 };
+
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    gfx->fillRoundRect(rx, ry, rw, rh, 18, UI_WHITE);
+    gfx->drawRoundRect(rx, ry, rw, rh, 18, ACC[i]);
+    gfx->fillRoundRect(rx + 12, ry + 12, 24, 24, 7, ACC[i]);
+    uiDrawTextCenter(rx + rw / 2, ry + 38, 28, rw - 16, UIT_SMALL, UIT_TINY, titles[i], UI_INK);
+    uiDrawTextCenter(rx + rw / 2, ry + 72, 22, rw - 16, UIT_TINY, UIT_MICRO, subs[i], UI_INK_SOFT);
+  }
+  uiChrome();
+  gfx->flush();
+}
+
+void teamTap(int16_t x, int16_t y) {
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+    if (i == 1 && !party.box.data()) { sfxPlay(SFX_DENY); return; }
+    teamOpen = false;
+    sfxPlay(SFX_TAP);
+    if (i == 0) {
+      partyFromTeam = true; boxFromTeam = false;
+      partyOpen = true; partyDetail = 0; boxOpen = false;
+    } else if (i == 1) {
+      boxFromTeam = true; partyFromTeam = false;
+      partyOpen = true; boxOpen = true; boxPage = 0; boxDetail = 0;
+    } else if (i == 2) {
+      playerFromTeam = true;
+      playerOpen = true; playerPage = 0;
+    } else {
+      medalsOpen = true; medalsPage = 0;
+    }
+    return;
+  }
+}
+
+void renderWorld() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_WORLD), UI_INK);
+  char sub[28];
+  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  uiDrawTextCenter(CX, 70, 20, 220, UIT_TINY, UIT_MICRO, sub, UI_BAR_WARN);
+
+  char l0[24], l3[24];
+  if (worldExpedActive()) {
+    uint16_t rem = worldExpedRemainingSec(pet.lastSeenEpoch, millis());
+    if (worldExpedReady(pet.lastSeenEpoch, millis())) snprintf(l0, sizeof(l0), "%s", T(S_EXPED_CLAIM));
+    else snprintf(l0, sizeof(l0), "%02u:%02u", (unsigned)(rem / 60), (unsigned)(rem % 60));
+  } else {
+    snprintf(l0, sizeof(l0), "%s", T(S_EXPED));
+  }
+  snprintf(l3, sizeof(l3), "CLEARS %u", (unsigned)gWorld.raidWins);
+
+  const char *titles[4] = { T(S_EXPLORE), T(S_TOWN), T(S_ARENA), T(S_DEN_RAID) };
+  const char *subs[4] = { l0, T(S_MART), T(S_GYMS), l3 };
+  static const uint16_t ACC[4] = { 0x2D52, 0xFB28, 0xD24A, 0x8A3B };
+
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    gfx->fillRoundRect(rx, ry, rw, rh, 18, UI_WHITE);
+    gfx->drawRoundRect(rx, ry, rw, rh, 18, ACC[i]);
+    gfx->fillRoundRect(rx + 12, ry + 12, 24, 24, 7, ACC[i]);
+    uiDrawTextCenter(rx + rw / 2, ry + 38, 28, rw - 16, UIT_SMALL, UIT_TINY, titles[i], UI_INK);
+    uiDrawTextCenter(rx + rw / 2, ry + 72, 22, rw - 16, UIT_TINY, UIT_MICRO, subs[i], UI_INK_SOFT);
+  }
+  uiChrome();
+  gfx->flush();
+}
+
+void worldTap(int16_t x, int16_t y) {
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+    worldOpen = false;
+    sfxPlay(SFX_TAP);
+    if (i == 0) {
+      expedTab = false;
+      exploreOpen = true;
+    } else if (i == 1) {
+      townView = 0; cafePage = 0;
+      townOpen = true;
+    } else if (i == 2) {
+      arenaOpen = true;
+    } else {
+      raidRegion = currentExploreRegion();
+      if (raidRegion >= GYM_REGIONS) raidRegion = 0;
+      raidOpen = true;
+    }
+    return;
+  }
+}
+
+void renderQuick() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_QUICK), UI_INK);
+  char sub[36];
+  snprintf(sub, sizeof(sub), "%uC   %u%%", (unsigned)gWorld.coins, (unsigned)batPercent());
+  uiDrawTextCenter(CX, 66, 20, 240, UIT_TINY, UIT_MICRO, sub, UI_INK_SOFT);
+
+  char vStr[16], bStr[16], sStr[16];
+  snprintf(vStr, sizeof(vStr), "%s %u/10", audioEnabled() ? "ON" : "OFF", (unsigned)audioVolume());
+  snprintf(bStr, sizeof(bStr), "LV %u/%u", (unsigned)gBrightLevel, (unsigned)BRIGHT_LEVELS);
+  snprintf(sStr, sizeof(sStr), "%u", (unsigned)pet.stepCount);
+
+  const char *titles[4] = { "SOUND", "BRIGHT", T(gStepCounterEnabled ? S_STEP_ON : S_STEP_OFF), T(S_JUKEBOX) };
+  const char *subs[4] = { vStr, bStr, sStr, jukeAudible() ? "PLAY" : "-" };
+  const bool on[4] = { audioEnabled(), gBrightLevel >= 3, gStepCounterEnabled, jukeAudible() };
+
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    gfx->fillRoundRect(rx, ry, rw, rh, 18, on[i] ? UI_WHITE : UI_TRACK);
+    gfx->drawRoundRect(rx, ry, rw, rh, 18, on[i] ? UI_BAR_OK : UI_INK);
+    uiDrawTextCenter(rx + rw / 2, ry + 32, 30, rw - 16, UIT_SMALL, UIT_TINY, titles[i], UI_INK);
+    uiDrawTextCenter(rx + rw / 2, ry + 68, 22, rw - 16, UIT_TINY, UIT_MICRO, subs[i],
+                     on[i] ? UI_BAR_OK : UI_INK_SOFT);
+  }
+  gfx->fillRoundRect(CX - 100, 348, 200, 46, 23, UI_WHITE);
+  gfx->drawRoundRect(CX - 100, 348, 200, 46, 23, UI_INK);
+  uiDrawTextCenter(CX, 348, 46, 180, UIT_SMALL, UIT_TINY, T(S_SETTINGS), UI_INK);
+  uiDrawTextCenter(CX, 408, 24, 180, UIT_SMALL, UIT_MICRO, T(S_CLOSE), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void quickTap(int16_t x, int16_t y) {
+  for (int i = 0; i < 4; i++) {
+    int rx, ry, rw, rh;
+    uiHubCardRect(i, &rx, &ry, &rw, &rh);
+    if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+    if (i == 0) {
+      audioSetEnabled(!audioEnabled());
+      if (audioEnabled()) sfxPlay(SFX_TAP);
+    } else if (i == 1) {
+      uint8_t next = (gBrightLevel >= BRIGHT_LEVELS) ? 1 : (uint8_t)(gBrightLevel + 1);
+      brightSetLevel(next);
+      sfxPlay(SFX_TAP);
+    } else if (i == 2) {
+      setStepCounter(!gStepCounterEnabled);
+      sfxPlay(SFX_TAP);
+    } else {
+      quickOpen = false;
+      openJukebox();
+      sfxPlay(SFX_TAP);
+    }
+    return;
+  }
+  if (x >= CX - 100 && x <= CX + 100 && y >= 348 && y <= 394) {
+    quickOpen = false;
+    openClock();
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (y > 400) {
+    quickOpen = false;
+    sfxPlay(SFX_TAP);
+  }
+}
+
+void renderTown() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uint32_t day = worldEffectiveDay(pet);
+  char cBuf[24];
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+
+  if (townView == 0) {
+    uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_TOWN), UI_INK);
+    uiDrawTextCenter(CX, 68, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
+    const char *names[4] = { T(S_MART), T(S_CAFE), T(S_PARK), T(S_CENTER) };
+    for (int i = 0; i < 4; i++) {
+      int rx, ry, rw, rh;
+      uiHubCardRect(i, &rx, &ry, &rw, &rh);
+      uint8_t lk = townLikeOf(pet, (uint8_t)i);
+      gfx->fillRoundRect(rx, ry, rw, rh, 18, UI_WHITE);
+      gfx->drawRoundRect(rx, ry, rw, rh, 18, lk == TOWN_LIKE ? UI_BAR_OK : UI_INK);
+      uiDrawTextCenter(rx + rw / 2, ry + 34, 28, rw - 16, UIT_SMALL, UIT_TINY, names[i], UI_INK);
+      const char *sub = (i == 0 && martRowOnDeal(martDealRow(day), day)) ? T(S_DEAL)
+                      : (lk == TOWN_LIKE) ? "+" : (lk == TOWN_DISLIKE) ? "-" : "=";
+      uiDrawTextCenter(rx + rw / 2, ry + 70, 22, rw - 16, UIT_TINY, UIT_MICRO, sub,
+                       lk == TOWN_LIKE ? UI_BAR_OK : UI_INK_SOFT);
+    }
+    uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+    gfx->flush();
+    return;
+  }
+
+  if (townView == 1) {
+    uiDrawTextCenter(CX, 34, 26, 260, UIT_MID, UIT_SMALL, T(S_MART), UI_INK);
+    uiDrawTextCenter(CX, 62, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
+    for (int r = 0; r < MART_ROWS; r++) {
+      int ry = 94 + r * 64, rh = 56;
+      int half = uiSafeHalfWidthFor(ry, ry + rh) - 20;
+      int rx = CX - half, rw = half * 2;
+      ItemKey k = martRowItem((uint8_t)r, day);
+      uint16_t price = martRowPrice((uint8_t)r, day);
+      bool deal = martRowOnDeal((uint8_t)r, day);
+      bool canBuy = gWorld.coins >= price && bag.count(k) < BAG_STACK_MAX;
+      gfx->fillRoundRect(rx, ry, rw, rh, 14, canBuy ? UI_WHITE : UI_TRACK);
+      gfx->drawRoundRect(rx, ry, rw, rh, 14, deal ? UI_BAR_WARN : UI_INK);
+      char left[32], right[24];
+      snprintf(left, sizeof(left), "%s x%u", itemEntry(k).name, (unsigned)bag.count(k));
+      snprintf(right, sizeof(right), deal ? "-30%% %uC" : "%uC", (unsigned)price);
+      uiDrawTextLeft(rx + 14, ry, rh, rw - 120, UIT_SMALL, UIT_MICRO, left, UI_INK);
+      uiDrawTextRight(rx + rw - 14, ry, rh, 108, UIT_TINY, UIT_MICRO, right,
+                      deal ? UI_BAR_WARN : (canBuy ? UI_BAR_OK : UI_INK_SOFT));
+    }
+    uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+    gfx->flush();
+    return;
+  }
+
+  if (townView == 2) {
+    cafeSyncOwner(pet);
+    uiDrawTextCenter(CX, 34, 26, 260, UIT_MID, UIT_SMALL, T(S_CAFE), UI_INK);
+    char hdr[36];
+    snprintf(hdr, sizeof(hdr), "%uC   -   %uC", (unsigned)gWorld.coins, (unsigned)TOWN_CAFE_PRICE);
+    uiDrawTextCenter(CX, 64, 20, 240, UIT_TINY, UIT_MICRO, hdr, UI_BAR_WARN);
+
+    uint8_t liked = 0, disliked = 0;
+    cafeTasteOf(pet, &liked, &disliked);
+    uint8_t page = cafePage % 2;
+    for (int slot = 0; slot < 3; slot++) {
+      uint8_t flv = (uint8_t)(page * 3 + slot);
+      if (flv >= FLAVOR_COUNT) break;
+      int ry = 100 + slot * 74, rh = 64;
+      int half = uiSafeHalfWidthFor(ry, ry + rh) - 22;
+      int rx = CX - half, rw = half * 2;
+      bool tried = cafeTried(pet, flv);
+      bool ok = gWorld.coins >= TOWN_CAFE_PRICE && !pet.isEgg();
+      gfx->fillRoundRect(rx, ry, rw, rh, 16, ok ? UI_WHITE : UI_TRACK);
+      gfx->drawRoundRect(rx, ry, rw, rh, 16, UI_INK);
+      uiDrawTextLeft(rx + 18, ry, rh, rw - 110, UIT_SMALL, UIT_TINY,
+                     T((StrId)(S_FLV_SPICY + flv)), UI_INK);
+      const char *tag = tried ? (flv == liked ? "+" : flv == disliked ? "-" : "OK") : "?";
+      uint16_t tcol = (tried && flv == liked) ? UI_BAR_OK
+                    : (tried && flv == disliked) ? UI_BAR_BAD : UI_INK_SOFT;
+      uiDrawTextRight(rx + rw - 18, ry, rh, 70, UIT_SMALL, UIT_TINY, tag, tcol);
+    }
+    gfx->fillRoundRect(CX - 64, 332, 128, 44, 14, UI_WHITE);
+    gfx->drawRoundRect(CX - 64, 332, 128, 44, 14, UI_INK);
+    char pg[10];
+    snprintf(pg, sizeof(pg), "%u / 2", (unsigned)(page + 1));
+    uiDrawTextCenter(CX, 332, 44, 112, UIT_SMALL, UIT_TINY, pg, UI_INK);
+    uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+    uiDrawRimBar();
+    gfx->flush();
+    return;
+  }
+
+  if (townView == 3) {
+    uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_PARK), UI_INK);
+    int16_t vDex = parkVisitorSpecies(day, (uint8_t)sceneHour());
+    gfx->fillRoundRect(78, 80, 310, 126, 16, UI_WHITE);
+    gfx->drawRoundRect(78, 80, 310, 126, 16, UI_INK);
+    const uint8_t *th = thumbs.get(vDex);
+    if (th) drawThumb(th, CX - 48, 92, 3, false);
+    uiDrawTextCenter(CX, 178, 24, 280, UIT_SMALL, UIT_TINY, DEX_TBL[vDex].name, UI_INK);
+
+    gfx->fillRoundRect(78, 224, 310, 68, 16, UI_BAR_OK);
+    gfx->drawRoundRect(78, 224, 310, 68, 16, UI_INK);
+    uiDrawTextCenter(CX, 224, 68, 280, UIT_MID, UIT_SMALL, T(S_FISHING), UI_WHITE);
+
+    gfx->fillRoundRect(78, 306, 310, 68, 16, UI_WHITE);
+    gfx->drawRoundRect(78, 306, 310, 68, 16, UI_INK);
+    uiDrawTextCenter(CX, 306, 68, 280, UIT_MID, UIT_SMALL, T(S_GAME_TITLE), UI_INK);
+    uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+    gfx->flush();
+    return;
+  }
+
+  // townView == 4: Center
+  uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_CENTER), UI_INK);
+  uiDrawTextCenter(CX, 64, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
+  gfx->fillRoundRect(78, 96, 310, 174, 16, UI_WHITE);
+  gfx->drawRoundRect(78, 96, 310, 174, 16, UI_INK);
+  if (!pet.isEgg()) {
+    const uint8_t *th = thumbs.get(pet.speciesId);
+    if (th) drawThumb(th, CX - 48, 108, 3, false);
+  }
+  char statBuf[40];
+  snprintf(statBuf, sizeof(statBuf), "E:%u F:%u J:%u H:%u",
+           (unsigned)pet.energy, (unsigned)pet.fullness,
+           (unsigned)pet.joy, (unsigned)pet.hygiene);
+  uiDrawTextCenter(CX, 198, 22, 290, UIT_TINY, UIT_MICRO, statBuf, UI_INK);
+  int8_t fav = cafeKnownFavorite(pet);
+  char hintBuf[40];
+  snprintf(hintBuf, sizeof(hintBuf), "%s / %s",
+           personalityName(),
+           fav >= 0 ? T((StrId)(S_FLV_SPICY + fav)) : "?");
+  uiDrawTextCenter(CX, 228, 24, 290, UIT_TINY, UIT_MICRO, hintBuf, UI_INK_SOFT);
+
+  bool freeHeal = centerNurseFreeAvailable(pet);
+  uint16_t cost = centerNurseCost(pet);
+  bool canHeal = !pet.isEgg() && (freeHeal || gWorld.coins >= cost);
+  gfx->fillRoundRect(78, 292, 310, 74, 16, canHeal ? UI_BAR_OK : UI_TRACK);
+  gfx->drawRoundRect(78, 292, 310, 74, 16, UI_INK);
+  char nurseLbl[36];
+  if (freeHeal) snprintf(nurseLbl, sizeof(nurseLbl), "%s (%s)", T(S_NURSE_HEAL), T(S_FREE));
+  else snprintf(nurseLbl, sizeof(nurseLbl), "%s (%uC)", T(S_NURSE_HEAL), (unsigned)cost);
+  uiDrawTextCenter(CX, 292, 74, 290, UIT_SMALL, UIT_TINY, nurseLbl,
+                   canHeal ? UI_WHITE : UI_INK_SOFT);
+  uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void townTap(int16_t x, int16_t y) {
+  if (y > 390 && townView != 0) { townView = 0; sfxPlay(SFX_TAP); return; }
+  if (y > 390 && townView == 0) { townOpen = false; worldOpen = true; sfxPlay(SFX_TAP); return; }
+
+  uint32_t day = worldEffectiveDay(pet);
+  if (townView == 0) {
+    for (int i = 0; i < 4; i++) {
+      int rx, ry, rw, rh;
+      uiHubCardRect(i, &rx, &ry, &rw, &rh);
+      if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+      if (townCanGo(pet)) {
+        uint8_t lk = 0, jy = 0, bd = 0;
+        if (townVisit(pet, (uint8_t)i, &lk, &jy, &bd)) pet.saveNow();
+      }
+      townView = (uint8_t)(i + 1);
+      cafePage = 0;
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    return;
+  }
+
+  if (townView == 1) {
+    for (int r = 0; r < MART_ROWS; r++) {
+      int ry = 94 + r * 64, rh = 56;
+      int half = uiSafeHalfWidthFor(ry, ry + rh) - 20;
+      int rx = CX - half, rw = half * 2;
+      if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+      if (martBuyRow(pet, bag, (uint8_t)r, day)) { pet.saveNow(); sfxPlay(SFX_MEDAL); }
+      else sfxPlay(SFX_DENY);
+      return;
+    }
+    return;
+  }
+
+  if (townView == 2) {
+    if (x >= CX - 64 && x <= CX + 64 && y >= 332 && y <= 376) {
+      cafePage = (uint8_t)((cafePage + 1) % 2);
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    uint8_t page = cafePage % 2;
+    for (int slot = 0; slot < 3; slot++) {
+      uint8_t flv = (uint8_t)(page * 3 + slot);
+      if (flv >= FLAVOR_COUNT) break;
+      int ry = 100 + slot * 74, rh = 64;
+      int half = uiSafeHalfWidthFor(ry, ry + rh) - 22;
+      int rx = CX - half, rw = half * 2;
+      if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+      int8_t react = 0;
+      if (cafeBuyTreat(pet, flv, &react)) {
+        pet.saveNow();
+        sfxPlay(react > 0 ? SFX_HEART : SFX_EAT);
+      } else {
+        sfxPlay(SFX_DENY);
+      }
+      return;
+    }
+    return;
+  }
+
+  if (townView == 3) {
+    if (x >= 78 && x <= 388 && y >= 224 && y <= 292) {
+      sfxPlay(SFX_TAP);
+      townOpen = false;
+      startFishing();
+      return;
+    }
+    if (x >= 78 && x <= 388 && y >= 306 && y <= 374) {
+      if (pet.isEgg() || pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+      sfxPlay(SFX_TAP);
+      townOpen = false;
+      startGame();
+      return;
+    }
+    return;
+  }
+
+  if (townView == 4) {
+    if (x >= 78 && x <= 388 && y >= 292 && y <= 366) {
+      if (centerNurseBoost(pet)) { pet.saveNow(); sfxPlay(SFX_MEDAL); }
+      else sfxPlay(SFX_DENY);
+    }
+  }
+}
+
+void startFishing() {
+  fishOpen = true;
+  fishState = 0;
+  fishStreak = 0;
+  fishMsg[0] = 0;
+  fishMsgUntil = 0;
+}
+
+void leaveFish() {
+  fishOpen = false;
+  fishState = 0;
+  townOpen = true;
+  townView = 3;
+}
+
+void renderFish() {
+  uint32_t now = millis();
+  if (fishState == 1 && !deadlinePending(fishBiteAt)) {
+    fishState = 2;
+    fishExpireAt = deadlineIn(850);
+    sfxPlay(SFX_HEART);
+  } else if (fishState == 2 && !deadlinePending(fishExpireAt)) {
+    fishState = 3;
+    fishStreak = 0;
+    snprintf(fishMsg, sizeof(fishMsg), "-");
+    fishMsgUntil = deadlineIn(1400);
+    sfxPlay(SFX_DENY);
+  } else if (fishState == 3 && !deadlinePending(fishMsgUntil)) {
+    fishState = 0;
+  }
+
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_FISHING), UI_INK);
+  char info[32];
+  snprintf(info, sizeof(info), "%uC   x%u", (unsigned)gWorld.coins, (unsigned)fishStreak);
+  uiDrawTextCenter(CX, 68, 20, 240, UIT_TINY, UIT_MICRO, info, UI_BAR_WARN);
+
+  gfx->fillRoundRect(68, 102, 330, 174, 24, 0x3C7E);
+  gfx->drawRoundRect(68, 102, 330, 174, 24, UI_INK);
+  int bobY = 188 + (fishState == 2 ? (int)((now / 60) % 2 ? -10 : 10) : 0);
+  gfx->drawCircle(CX, bobY, fishState == 2 ? 32 : 20, UI_WHITE);
+  gfx->fillCircle(CX, bobY, 12, fishState == 2 ? UI_BAR_BAD : UI_WHITE);
+  if (fishState == 2) uiDrawTextCenter(CX, 114, 34, 80, UIT_HUGE, UIT_MID, "!", UI_BAR_WARN);
+  if (fishState == 3 && fishMsg[0])
+    uiDrawTextCenter(CX, 114, 30, 280, UIT_SMALL, UIT_TINY, fishMsg, UI_WHITE);
+
+  const char *cta = (fishState == 2) ? T(S_REEL) : (fishState == 1) ? "..." : T(S_CAST);
+  gfx->fillRoundRect(78, 296, 310, 74, 16, fishState == 2 ? UI_BAR_OK : UI_WHITE);
+  gfx->drawRoundRect(78, 296, 310, 74, 16, UI_INK);
+  uiDrawTextCenter(CX, 296, 74, 280, UIT_MID, UIT_SMALL, cta,
+                   fishState == 2 ? UI_WHITE : UI_INK);
+  uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void fishTap(int16_t x, int16_t y) {
+  if (y > 390) { leaveFish(); sfxPlay(SFX_TAP); return; }
+  if (x < 78 || x > 388 || y < 296 || y > 370) return;
+  if (fishState == 0 || fishState == 3) {
+    fishState = 1;
+    fishBiteAt = deadlineIn(1100 + (uint32_t)random(1500));
+    sfxPlay(SFX_TAP);
+  } else if (fishState == 1) {
+    fishState = 3;
+    fishStreak = 0;
+    snprintf(fishMsg, sizeof(fishMsg), "-");
+    fishMsgUntil = deadlineIn(1100);
+    sfxPlay(SFX_DENY);
+  } else if (fishState == 2) {
+    uint32_t coins = 0;
+    ItemKey drop = ITEM_NONE;
+    fishStreak++;
+    if (parkFishCatch(pet, bag, fishStreak, &coins, &drop)) pet.saveNow();
+    if (drop != ITEM_NONE)
+      snprintf(fishMsg, sizeof(fishMsg), "+%uC %s", (unsigned)coins, itemEntry(drop).name);
+    else
+      snprintf(fishMsg, sizeof(fishMsg), T(S_COINS_FMT), (unsigned)coins);
+    fishState = 3;
+    fishMsgUntil = deadlineIn(1600);
+    sfxPlay(SFX_MEDAL);
+  }
+}
+
+void renderArena() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_ARENA), UI_INK);
+  char cBuf[24];
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  uiDrawTextCenter(CX, 64, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
+
+  char sub0[28], sub1[28];
+  snprintf(sub0, sizeof(sub0), T(S_BADGES_FMT), pet.badgeCount(false));
+  snprintf(sub1, sizeof(sub1), "BEST %u", (unsigned)gWorld.towerBest);
+  const char *titles[3] = { T(S_GYMS), T(S_TOWER), T(S_LAN) };
+  const char *subs[3] = { sub0, sub1, "ESP-NOW" };
+
+  for (int i = 0; i < 3; i++) {
+    int ry = 94 + i * 94, rh = 80;
+    int half = uiSafeHalfWidthFor(ry, ry + rh) - 22;
+    int rx = CX - half, rw = half * 2;
+    gfx->fillRoundRect(rx, ry, rw, rh, 18, UI_WHITE);
+    gfx->drawRoundRect(rx, ry, rw, rh, 18, UI_INK);
+    uiDrawTextLeft(rx + 20, ry + 12, 28, rw - 40, UIT_MID, UIT_SMALL, titles[i], UI_INK);
+    uiDrawTextLeft(rx + 20, ry + 44, 22, rw - 40, UIT_TINY, UIT_MICRO, subs[i], UI_INK_SOFT);
+  }
+  uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void arenaTap(int16_t x, int16_t y) {
+  if (y > 390) { arenaOpen = false; worldOpen = true; sfxPlay(SFX_TAP); return; }
+  for (int i = 0; i < 3; i++) {
+    int ry = 94 + i * 94, rh = 80;
+    int half = uiSafeHalfWidthFor(ry, ry + rh) - 22;
+    int rx = CX - half, rw = half * 2;
+    if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+    arenaOpen = false;
+    sfxPlay(SFX_TAP);
+    if (i == 0) { gymOpen = true; gymPick = true; gymPage = 0; rpickPage = 0; }
+    else if (i == 1) { towerOpen = true; }
+    else { lan.state = LINK_OFF; lanOpen = true; }
+    return;
+  }
+}
+
+void renderTower() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_TOWER), UI_INK);
+  char fBuf[36];
+  snprintf(fBuf, sizeof(fBuf), "%s %u   (BEST %u)",
+           T(S_FLOOR_FMT), (unsigned)towerFloor(), (unsigned)gWorld.towerBest);
+  char fTxt[36];
+  snprintf(fTxt, sizeof(fTxt), T(S_FLOOR_FMT), (unsigned)towerFloor());
+  uiDrawTextCenter(CX, 66, 22, 260, UIT_SMALL, UIT_TINY, fTxt, UI_BAR_OK);
+  snprintf(fBuf, sizeof(fBuf), "STREAK %u  /  BEST %u",
+           (unsigned)gWorld.towerStreak, (unsigned)gWorld.towerBest);
+  uiDrawTextCenter(CX, 92, 18, 260, UIT_TINY, UIT_MICRO, fBuf, UI_INK_SOFT);
+
+  TowerTeam tt = {};
+  uint32_t seed = gWorld.towerSeed ? gWorld.towerSeed : 0x544F5752UL;
+  towerTeamFor(towerFloor(), seed, tt);
+  gfx->fillRoundRect(68, 122, 330, 168, 16, UI_WHITE);
+  gfx->drawRoundRect(68, 122, 330, 168, 16, UI_INK);
+  for (uint8_t i = 0; i < tt.count && i < 3; i++) {
+    int cx = 125 + i * 108;
+    const uint8_t *th = thumbs.get(tt.mon[i].dex);
+    if (th) drawThumb(th, cx - 32, 136, 2, false);
+    uiDrawTextCenter(cx, 212, 20, 100, UIT_MICRO, UIT_MICRO, DEX_TBL[tt.mon[i].dex].name, UI_INK);
+  }
+  uiDrawTextCenter(CX, 246, 22, 280, UIT_TINY, UIT_MICRO, "Lv.50  3v3", UI_INK_SOFT);
+
+  bool live = !pet.isEgg() && pet.ceremony == CER_NONE;
+  gfx->fillRoundRect(78, 312, 310, 68, 16, live ? UI_BAR_OK : UI_TRACK);
+  gfx->drawRoundRect(78, 312, 310, 68, 16, UI_INK);
+  uiDrawTextCenter(CX, 312, 68, 280, UIT_MID, UIT_SMALL, T(S_CHALLENGE),
+                   live ? UI_WHITE : UI_INK_SOFT);
+  uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void towerTap(int16_t x, int16_t y) {
+  if (y > 390) { towerOpen = false; arenaOpen = true; sfxPlay(SFX_TAP); return; }
+  if (x >= 78 && x <= 388 && y >= 312 && y <= 380) {
+    if (pet.isEgg() || pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+    towerOpen = false;
+    pickTrainer = PICK_TOWER;
+    pickHard = true;
+    pickPage = 0;
+    pickDefault(TOWER_TEAM_SIZE);
+    pickOpen = true;
+    sfxPlay(SFX_TAP);
+  }
+}
+
+void renderRaid() {
+  gfx->fillScreen(RGB565_BLACK);
+  gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
+  uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_DEN_RAID), UI_INK);
+
+  uint8_t reg = raidRegion % GYM_REGIONS;
+  const char *regName = REGIONS[reg].name;
+  gfx->fillRoundRect(88, 72, 290, 48, 14, UI_WHITE);
+  gfx->drawRoundRect(88, 72, 290, 48, 14, UI_INK);
+  if (raidStage == 0 && !raidBossCatchReady) {
+    uiDrawTextLeft(102, 72, 48, 24, UIT_SMALL, UIT_TINY, "<", UI_INK);
+    uiDrawTextRight(364, 72, 48, 24, UIT_SMALL, UIT_TINY, ">", UI_INK);
+  }
+  uiDrawTextCenter(CX, 72, 48, 200, UIT_SMALL, UIT_TINY, regName, UI_INK);
+
+  int16_t fDex = 1; uint8_t fLvl = RAID_LEVEL; uint8_t fHp = 100;
+  uint8_t st = raidStage < RAID_STAGES ? raidStage : (RAID_STAGES - 1);
+  raidBuildStageFoe(reg, st, raidSeed, &fDex, &fLvl, &fHp);
+  gfx->fillRoundRect(78, 134, 310, 162, 16, UI_WHITE);
+  gfx->drawRoundRect(78, 134, 310, 162, 16, UI_INK);
+  int16_t showDex = (raidBossCatchReady && raidBossDex > 0) ? raidBossDex : fDex;
+  const uint8_t *th = thumbs.get(showDex);
+  if (th) drawThumb(th, CX - 48, 148, 3, false);
+  uiDrawTextCenter(CX, 238, 24, 280, UIT_SMALL, UIT_TINY, DEX_TBL[showDex].name, UI_INK);
+  char stBuf[28];
+  if (raidBossCatchReady) snprintf(stBuf, sizeof(stBuf), "%s!", T(S_BTL_WIN));
+  else snprintf(stBuf, sizeof(stBuf), T(S_STAGE_FMT), (unsigned)(st + 1));
+  uiDrawTextCenter(CX, 266, 22, 280, UIT_TINY, UIT_MICRO, stBuf, UI_BAR_WARN);
+
+  bool live = !pet.isEgg() && pet.ceremony == CER_NONE;
+  gfx->fillRoundRect(78, 312, 310, 68, 16,
+                     (raidBossCatchReady || live) ? UI_BAR_OK : UI_TRACK);
+  gfx->drawRoundRect(78, 312, 310, 68, 16, UI_INK);
+  const char *cta = raidBossCatchReady ? T(S_CATCH_BOSS) : T(S_CHALLENGE);
+  uiDrawTextCenter(CX, 312, 68, 280, UIT_MID, UIT_SMALL, cta,
+                   (raidBossCatchReady || live) ? UI_WHITE : UI_INK_SOFT);
+  uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
+  gfx->flush();
+}
+
+void raidTap(int16_t x, int16_t y) {
+  if (y > 390) { raidOpen = false; worldOpen = true; sfxPlay(SFX_TAP); return; }
+  if (raidStage == 0 && !raidBossCatchReady &&
+      x >= 88 && x <= 378 && y >= 72 && y <= 120) {
+    int8_t step = (x < CX) ? -1 : 1;
+    uint8_t next = raidRegion % GYM_REGIONS;
+    for (uint8_t i = 0; i < GYM_REGIONS; i++) {
+      next = (uint8_t)((next + GYM_REGIONS + step) % GYM_REGIONS);
+      if (regionAvailable(next)) break;
+    }
+    raidRegion = next;
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (x >= 78 && x <= 388 && y >= 312 && y <= 380) {
+    if (raidBossCatchReady && raidBossDex >= 1 && raidBossDex <= DEX_COUNT) {
+      if (!party.writable()) { sfxPlay(SFX_DENY); return; }
+      Pet boss;
+      boss.dbgHatchAs(raidBossDex, random(256) == 0);
+      boss.ivAtk = (uint8_t)(24 + random(8));
+      boss.ivDef = (uint8_t)(24 + random(8));
+      boss.ivSpe = (uint8_t)(24 + random(8));
+      boss.ivHp  = (uint8_t)(24 + random(8));
+      boss.ageMinutes = (uint32_t)(RAID_LEVEL - 1) * MINUTES_PER_LEVEL;
+      boss.relearnFromLevel();
+      PartyMon m = boss.toPartyMon();
+      bool stored = false;
+      if (party.firstFree() >= 0) stored = party.add(m);
+      else if (party.boxFirstFree() >= 0) stored = party.boxAdd(m);
+      else if (pet.endedKind == CER_NONE) {
+        const uint32_t gen = pet.petGeneration();
+        pet.setEnded(m, CER_RELEASE);
+        if (pet.petGeneration() != gen) stored = true;
+      }
+      if (!stored) { sfxPlay(SFX_DENY); return; }
+      pet.noteCaught(m.dex, m.shiny != 0);
+      pet.saveNow();
+      raidBossCatchReady = false;
+      raidStage = 0;
+      raidSeed = (uint32_t)(millis() ^ ((uint32_t)gWorld.raidWins * 2654435761UL));
+      sfxPlay(SFX_VICTORY);
+      return;
+    }
+    if (pet.isEgg() || pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+    if (raidStage == 0) {
+      raidOpen = false;
+      pickTrainer = PICK_RAID;
+      pickHard = true;
+      pickPage = 0;
+      pickDefault(TOWER_TEAM_SIZE);
+      pickOpen = true;
+      sfxPlay(SFX_TAP);
+    } else if (raidStage < RAID_STAGES) {
+      if (!startRaidBattle()) sfxPlay(SFX_DENY);
+      else sfxPlay(SFX_TAP);
+    }
   }
 }
 
@@ -9817,6 +11222,10 @@ bool startWildBattle(uint8_t region, bool hard) {
   combatantFromPet(btlFoe, foe);
   btlFoe.shiny = wildShiny;
 
+  btlMode = BTL_STD;
+  btlCustomN = 0;
+  btlWinCoins = 0;
+  btlSwitchPage = 0;
   btlWild = true;
   btlLink = false;
   btlTrainer = -1;
@@ -10159,6 +11568,7 @@ void boxTap(int16_t x, int16_t y) {
     boxSwapFrom = 0;
     boxDetail = 0;
     releaseConfirm = false;
+    if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
   }
 }
 
@@ -11339,6 +12749,13 @@ const char *statusMsg() {
   if (bathUntil) return "Splish splash!";  // onomatopeya universal
   if (pet.sleeping) return "Zzz...";
   if (pet.eating()) return T(S_EATING);
+  if (worldExpedActive()) {
+    if (worldExpedReady(pet.lastSeenEpoch, millis())) return T(S_EXPED_CLAIM);
+    static const StrId expNames[EXPED_PLACES] = {
+      S_EXPED_COAST, S_EXPED_FOREST, S_EXPED_VOLCANO, S_EXPED_RUINS
+    };
+    return T(expNames[gWorld.expedPlace % EXPED_PLACES]);
+  }
   if (pet.tuneToast()) {
     static char tuneBuf[40];
     snprintf(tuneBuf, sizeof(tuneBuf), T(S_NEW_TUNE_FMT), tuneName(pet.tuneToastId));

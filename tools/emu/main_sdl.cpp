@@ -8,8 +8,11 @@
 #include "party.h"
 #include "battle.h"
 #include "audio.h"
+#include "world.h"
 void openJukebox();
 extern uint8_t jukePage;
+extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen, expedTab, menuOpen;
+extern uint8_t townView, cafePage, menuPage, raidRegion, raidStage;
 #include <chrono>
 #include <string>
 #include <deque>
@@ -247,7 +250,7 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     extern uint8_t clockPage;
     clockOpen = true; clockPage = 2; levelSpeedSet(20); farewellLevelSet(60);
   }
-  else if (!strcmp(screen, "menu"))    menuOpen = true;
+  else if (!strcmp(screen, "menu")) { gWorld.coins = 285; menuOpen = true; menuPage = 0; }
   else if (!strcmp(screen, "jukebox")) {
     pet.tunes = (uint16_t)((1u << TUNE_COUNT) - 1) & ~(1u << TUNE_ROUTE1) & ~(1u << TUNE_WILD);
     openJukebox();
@@ -425,6 +428,82 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
       party.replaceAt(i, m);
     }
     if (!strcmp(screen, "partyfull")) partyPick = true;
+  }
+  else if (!strcmp(screen, "team")) {
+    gWorld.coins = 285;
+    pet.badges = 0x7F; pet.streak = 5;
+    static const int f[] = { 9, 25, 143, 94 };
+    for (int i = 0; i < 4; i++) {
+      PartyMon m; m.dex = f[i]; m.level = 42 + i * 3;
+      m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
+      party.replaceAt(i, m);
+    }
+    teamOpen = true;
+  }
+  else if (!strcmp(screen, "world")) {
+    gWorld.coins = 285;
+    gWorld.raidWins = 3;
+    gWorld.expedActive = 1; gWorld.expedPlace = 1; gWorld.expedDurIdx = 1;
+    gWorld.expedRemSec = 842; gWorld.expedEndEpoch = pet.lastSeenEpoch + 842;
+    worldOpen = true;
+  }
+  else if (!strcmp(screen, "quick")) {
+    gWorld.coins = 285;
+    pet.stepCount = 4321;
+    quickOpen = true;
+  }
+  else if (!strcmp(screen, "exped")) {
+    gWorld.coins = 285;
+    pet.stepCount = 540;
+    gWorld.expedActive = 1; gWorld.expedPlace = 1; gWorld.expedDurIdx = 1;
+    gWorld.expedRemSec = 842; gWorld.expedEndEpoch = pet.lastSeenEpoch + 842;
+    gWorld.expedStartSteps = 400;
+    exploreOpen = true; expedTab = true;
+  }
+  else if (!strcmp(screen, "town")) {
+    gWorld.coins = 285;
+    townOpen = true; townView = 0;
+  }
+  else if (!strcmp(screen, "mart")) {
+    gWorld.coins = 285;
+    townOpen = true; townView = 1;
+  }
+  else if (!strcmp(screen, "cafe")) {
+    gWorld.coins = 285;
+    cafeSyncOwner(pet);
+    uint8_t lk = 0, dl = 0;
+    cafeTasteOf(pet, &lk, &dl);
+    gWorld.cafeTriedMask = (uint8_t)((1u << lk) | (1u << dl));
+    townOpen = true; townView = 2; cafePage = 0;
+  }
+  else if (!strcmp(screen, "park")) {
+    gWorld.coins = 285;
+    townOpen = true; townView = 3;
+  }
+  else if (!strcmp(screen, "center")) {
+    gWorld.coins = 285;
+    cafeSyncOwner(pet);
+    uint8_t lk = 0, dl = 0;
+    cafeTasteOf(pet, &lk, &dl);
+    gWorld.cafeTriedMask = (uint8_t)(1u << lk);
+    pet.energy = 85; pet.fullness = 90; pet.joy = 92; pet.hygiene = 88;
+    townOpen = true; townView = 4;
+  }
+  else if (!strcmp(screen, "arena")) {
+    gWorld.coins = 285;
+    pet.badges = 0x3F;
+    gWorld.towerBest = 11;
+    arenaOpen = true;
+  }
+  else if (!strcmp(screen, "tower")) {
+    gWorld.coins = 285;
+    gWorld.towerStreak = 4; gWorld.towerBest = 11;
+    towerOpen = true;
+  }
+  else if (!strcmp(screen, "raid")) {
+    gWorld.coins = 285;
+    raidRegion = 0; raidStage = 1; gWorld.raidWins = 3;
+    raidOpen = true;
   }
   else if (strcmp(screen, "main") && strcmp(screen, "region") &&
            strcmp(screen, "starter") && strcmp(screen, "starterj") && strcmp(screen, "egg")) {

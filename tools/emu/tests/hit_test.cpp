@@ -560,16 +560,56 @@ int main(){
     }
   }
   {
+    void uiHubCardRect(int idx, int *x, int *y, int *w, int *h);
+    void uiMenuRowRect(int slot, int *x, int *y, int *w, int *h);
+    int cardBad = 0, cardOverlap = 0;
+    for (int i = 0; i < 4; i++) {
+      int x, y, w, h;
+      uiHubCardRect(i, &x, &y, &w, &h);
+      if (w < uiTapFinger() || h < uiTapFinger()) cardBad++;
+      if (x < 233 - uiSafeHalfWidth(y) || x + w > 233 + uiSafeHalfWidth(y) ||
+          x < 233 - uiSafeHalfWidth(y + h) || x + w > 233 + uiSafeHalfWidth(y + h))
+        cardBad++;
+      for (int j = i + 1; j < 4; j++) {
+        int x2, y2, w2, h2;
+        uiHubCardRect(j, &x2, &y2, &w2, &h2);
+        if (x < x2 + w2 && x + w > x2 && y < y2 + h2 && y + h > y2) cardOverlap++;
+      }
+    }
+    ck(cardBad == 0 && cardOverlap == 0,
+       "hub 2x2 cards reach finger floor, never overlap, and stay on the glass");
+
+    int menuBad = 0, menuOverlap = 0;
+    for (int s = 0; s < 4; s++) {
+      int x, y, w, h;
+      uiMenuRowRect(s, &x, &y, &w, &h);
+      if (h < 44) menuBad++;
+      if (x < 233 - uiSafeHalfWidth(y) || x + w > 233 + uiSafeHalfWidth(y) ||
+          x < 233 - uiSafeHalfWidth(y + h) || x + w > 233 + uiSafeHalfWidth(y + h))
+        menuBad++;
+      if (s > 0) {
+        int x0, y0, w0, h0;
+        uiMenuRowRect(s - 1, &x0, &y0, &w0, &h0);
+        if (y < y0 + h0) menuOverlap++;
+      }
+    }
+    ck(menuBad == 0 && menuOverlap == 0,
+       "launcher tapered-pill rows exceed 44px, stay clear of bezel, and never overlap");
+  }
+  {
     extern Arduino_Canvas *gfx;
     extern bool menuOpen, cardOpen, galleryOpen, clockOpen, kbOpen;
     extern bool partyOpen, boxOpen, trainOpen, movePickOpen, gymOpen;
     extern bool playerOpen, medalsOpen, exploreOpen, evoPickOpen, jukeOpen;
     extern bool gameOpen, bagOpen, sackOpen, spdOpen, memoOpen, pickOpen, lanOpen;
+    extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen, expedTab;
     extern uint8_t choiceKind;
     menuOpen = cardOpen = galleryOpen = clockOpen = kbOpen = false;
     partyOpen = boxOpen = trainOpen = movePickOpen = gymOpen = false;
     playerOpen = medalsOpen = exploreOpen = evoPickOpen = jukeOpen = false;
     gameOpen = bagOpen = sackOpen = spdOpen = memoOpen = pickOpen = lanOpen = false;
+    teamOpen = worldOpen = quickOpen = townOpen = arenaOpen = towerOpen = raidOpen = fishOpen = false;
+    expedTab = false;
     battleOpen = false; choiceKind = 0;
 
     pet.ceremony = CER_NONE;
@@ -618,7 +658,7 @@ int main(){
     setLang(savedLang);
     ck(overlap == 0, "care labels stay clear of the status arcs in all 7 languages");
     ck(missing == 0, "all four care labels render inside the arc ring in all 7 languages");
-    ck(footerUncentered == 0, "< PARTY   EXPLORE > footer stays centered in all 7 languages");
+    ck(footerUncentered == 0, "< TEAM   WORLD > footer stays centered in all 7 languages");
 
     // Bottom-up fill verification on all 4 status arcs (right-side ENE/HYG used to fill top-down).
     pet.fullness = pet.joy = pet.energy = pet.hygiene = 30;
