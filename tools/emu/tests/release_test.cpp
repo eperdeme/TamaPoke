@@ -28,6 +28,8 @@ String FakeSerial::readStringUntil(char){return String("");}
 void setup(); void loop(); void render();
 void partyTap(int16_t,int16_t); void boxTap(int16_t,int16_t);
 void onTap(int16_t,int16_t);
+void onRim(int);
+uint8_t boxPages();
 void drawSaveWarning();
 bool startWildBattle(uint8_t, bool);
 void battleTap(int16_t,int16_t);
@@ -202,8 +204,8 @@ int main(){
     party.boxSave();
     partyOpen=boxOpen=true;
     boxPage=BOX_SLOTS/6-1;
-    boxTap(SLOT_X(5), SLOT_Y(5));
-    ck(boxDetail == BOX_SLOTS, "the last page opens the last real box slot");
+    boxTap(SLOT_X(0), SLOT_Y(0));
+    ck(boxPage == 0 && boxDetail == BOX_SLOTS, "compacted high-index slot clamps stale page and opens the last real box slot");
     nvsFailWritesAfter(0);
     boxTap(primaryX, primaryY);
     ck(boxDetail == BOX_SLOTS && party.count() == 0 && party.box[last].dex == 143,
@@ -224,10 +226,11 @@ int main(){
     for (int i=0;i<PARTY_SLOTS;i++) party.slots[i]=mon(10+i,30,"PARTY");
     party.box[last]=mon(143,40,"LAST");
     party.save();
+    party.boxSave();
     partyOpen=boxOpen=true; boxPage=BOX_SLOTS/6-1;
-    boxTap(SLOT_X(5), SLOT_Y(5));
+    boxTap(SLOT_X(0), SLOT_Y(0));
     boxTap(primaryX, primaryY);
-    ck(boxSel == BOX_SLOTS, "the replacement picker retains a high box index");
+    ck(boxPage == 0 && boxSel == BOX_SLOTS, "the replacement picker retains a high box index");
     nvsFailWritesAfter(0);
     partyTap(SLOT_X(2), SLOT_Y(2));
     ck(boxSel == BOX_SLOTS && party.slots[2].dex == 12 && party.box[last].dex == 143,
@@ -236,6 +239,31 @@ int main(){
     partyTap(SLOT_X(2), SLOT_Y(2));
     ck(!boxSel && party.slots[2].dex == 143 && party.box[last].dex == 12,
        "retry exchanges the selected high-index creature");
+  }
+
+  // ---- exact multiple of 6: TO BOX exposes trailing deposit page, withdraw clamps back
+  {
+    clearAll();
+    party.slots[0] = mon(25, 30, "PIKA");
+    for (int i = 0; i < 6; i++) party.box[i] = mon(10 + i, 20 + i, "BOX");
+    party.save();
+    party.boxSave();
+    partyOpen = true; boxOpen = true;
+    ck(boxPages() == 1, "6 stored creatures browse on 1 page");
+    boxOpen = false;
+    partyTap(SLOT_X(0), SLOT_Y(0));
+    partyTap(secondaryX, secondaryY);          // TO BOX
+    ck(boxOpen && boxSwapFrom == 1 && boxPages() == 2,
+       "TO BOX with 6 stored creatures opens a trailing deposit page");
+    onRim(-1);
+    ck(boxPage == 1, "backward wrap from page 1 lands straight on the deposit page");
+    boxTap(SLOT_X(0), SLOT_Y(0));
+    ck(party.count() == 0 && party.boxCount() == 7 && boxPages() == 2 && boxPage == 1,
+       "depositing on page 2 stores the 7th creature and stays on page 2");
+    boxTap(SLOT_X(0), SLOT_Y(0));
+    boxTap(primaryX, primaryY);                // TO PARTY
+    ck(party.count() == 1 && party.boxCount() == 6 && boxPages() == 1 && boxPage == 0,
+       "withdrawing back to 6 clamps boxPage to page 1 automatically");
   }
 
   // ---- a failed handover is neither a full collection nor permission to drop it

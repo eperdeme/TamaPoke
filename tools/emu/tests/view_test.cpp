@@ -34,7 +34,7 @@ extern Pet pet;
 extern Party party;
 
 // the view state and the firmware's own answers about it
-extern uint8_t galleryRegion, galleryPage, galleryFilter, boxSort;
+extern uint8_t galleryRegion, galleryPage, galleryFilter, boxSort, boxSwapFrom;
 extern int16_t galleryDetail;
 bool galleryPass(int16_t dex);
 uint16_t galleryCount();
@@ -42,6 +42,7 @@ int16_t galleryAt(uint16_t visual);
 uint8_t galleryPages();
 void galleryClampPage();
 uint16_t boxSlotFor(uint16_t visual);
+uint8_t boxPages();
 const char *personalityName();
 int uiGoalCount();
 bool uiGoalMet(int i);
@@ -307,7 +308,7 @@ int main(){
       else if (sawEmpty) gapAfter = true;
     }
     snprintf(m, sizeof(m), "order %u: the empty slots are all at the end", mode);
-    ck(mode == BSORT_SLOT ? true : !gapAfter, m);
+    ck(!gapAfter, m);
 
     snprintf(m, sizeof(m), "order %u: sorting the VIEW left the box untouched", mode);
     ck(memcmp(before.data(), party.box.data(), before.size() * sizeof(PartyMon)) == 0, m);
@@ -315,9 +316,17 @@ int main(){
 
   boxSort = BSORT_SLOT;
   {
-    bool identity = true;
-    for (uint16_t v = 0; v < BOX_SLOTS; v++) if (boxSlotFor(v) != v) identity = false;
-    ck(identity, "the default order is the slots themselves, unchanged");
+    const uint16_t wantOcc[6] = { 0, 1, 3, 4, 9, BOX_SLOTS - 1 };
+    bool ok = true;
+    for (uint16_t v = 0; v < 6; v++) if (boxSlotFor(v) != wantOcc[v]) ok = false;
+    uint16_t prevEmpty = 0;
+    for (uint16_t v = 6; v < BOX_SLOTS; v++) {
+      uint16_t s = boxSlotFor(v);
+      if (!party.box[s].empty()) ok = false;
+      if (v > 6 && s <= prevEmpty) ok = false;
+      prevEmpty = s;
+    }
+    ck(ok, "SLOT order compacts occupied slots in relative order, empties at tail");
   }
 
   boxSort = BSORT_DEX;
@@ -366,6 +375,46 @@ int main(){
     }
     ck(wrong == 0, "an empty box is still a clean permutation in every order");
     boxSort = BSORT_SLOT;
+  }
+
+  // boxPages() truncates empty trailing pages while preserving a deposit slot.
+  {
+    boxSwapFrom = 0;
+    party.releaseAt(0);
+    for (int i = 0; i < BOX_SLOTS; i++) party.box[i] = PartyMon();
+    party.boxSave();
+    ck(boxPages() == 1, "an empty box has 1 page");
+
+    const uint16_t scattered[6] = { 0, 1, 3, 4, 9, BOX_SLOTS - 1 };
+    for (uint16_t s : scattered) {
+      PartyMon m; m.dex = 25; m.level = 10; m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
+      party.box[s] = m;
+    }
+    party.boxSave();
+    ck(boxPages() == 1, "6 scattered creatures browse on 1 page with no blank tail");
+
+    PartyMon pm; pm.dex = 4; pm.level = 15; pm.ivAtk = pm.ivDef = pm.ivSpe = pm.ivHp = 20;
+    party.replaceAt(0, pm);
+    boxSwapFrom = 1;
+    ck(boxPages() == 2 && party.box[boxSlotFor(6)].empty(),
+       "arming TO BOX with 6 stored creatures exposes a trailing deposit page");
+    boxSwapFrom = 0;
+    party.releaseAt(0);
+
+    party.box[2] = pm;
+    party.boxSave();
+    ck(boxPages() == 2, "7 stored creatures expand browsing to 2 pages");
+
+    for (int i = 0; i < BOX_SLOTS; i++) party.box[i] = pm;
+    party.boxSave();
+    boxSwapFrom = 1;
+    party.replaceAt(0, pm);
+    ck(boxPages() == BOX_SLOTS / 6, "a full box caps at BOX_SLOTS / 6 pages");
+    boxSwapFrom = 0;
+    party.releaseAt(0);
+
+    for (int i = 0; i < BOX_SLOTS; i++) party.box[i] = PartyMon();
+    party.boxSave();
   }
 
   // -------------------------------------------------------- derived personality

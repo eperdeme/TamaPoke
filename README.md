@@ -291,8 +291,7 @@ brings ELECTIVIRE, MAGMORTAR and RHYPERIOR waiting on exactly the same thing.
 - The **Box holds 1,200 Pokemon**, plus six party members and the active creature:
   **1,207 total**. Existing collections migrate in place; old records are retained
   until the new storage has two verified checkpoint copies.
-  Rim-drag to turn a page; hold the Box's sort hub for one second to open large
-  controls that jump ten pages at a time.
+  Rim-drag to turn a page (pages compact to your stored Pokémon and wrap 1 ↔ N, exposing a trailing deposit page whenever **TO BOX** is active); hold the Box's sort hub for one second to open large controls that jump ten pages at a time.
 - **Choosing who you raise.** Tap a party slot and press **MAKE ACTIVE**. It is a
   true *exchange* — the creature on the main screen takes the slot the newcomer
   vacates — so it needs no free slot and nothing is ever lost. Both keep their
