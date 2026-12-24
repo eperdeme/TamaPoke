@@ -414,6 +414,7 @@ uint64_t gameOverUntil = 0;
 uint64_t gameUntil = 0;
 float ballX, ballY, ballVX, ballVY, gamePetX;
 uint8_t gameScore, gameMisses;
+uint8_t gameGain = 0;
 float hitX, hitY;             // ultimo golpe (anillo de impacto)
 uint32_t hitTime = 0;
 bool gameNewHi = false;
@@ -421,6 +422,8 @@ bool gameNewHi = false;
 // The type quiz. Declared here with the other minigame flags because loop()
 // and uiCurrentScreen() read it thousands of lines before its own section.
 bool memoOpen = false;
+bool memoFromPark = false;
+uint8_t memoCoins = 0;
 
 // saco de entrenamiento (entrena la fuerza)
 bool sackOpen = false;
@@ -908,6 +911,7 @@ bool playerFromTeam = false;
 uint8_t townToastUntil = 0;
 char expedToast[48] = "";
 uint64_t expedToastUntil = 0;
+uint64_t parkToastUntil = 0;
 uint8_t fishState = 0;
 uint64_t fishBiteAt = 0;
 uint64_t fishExpireAt = 0;
@@ -1052,19 +1056,16 @@ static inline bool btlCellHit(int i, int16_t x, int16_t y) {
 // uiSafeHalfWidthFor() existed, so the numbers above are checked rather than
 // judged. Rows are UI_TAP_MIN tall with a 10 px gap.
 #define TRAIN_X (CX - 156)
-#define TRAIN_Y 78
+#define TRAIN_Y 96
 #define TRAIN_W 312
-#define TRAIN_H 326
-#define TRAIN_ROW_H UI_TAP_MIN
-#define TRAIN_ROW_GAP 10
-#define TRAIN_ROW_Y(i) (TRAIN_Y + 46 + (i) * (TRAIN_ROW_H + TRAIN_ROW_GAP))
-// FOUR, and referred to by name: the tap handler used to compare `i` against
-// literals, which is how removing an icon once silently made BATH the wake button.
-#define TRAIN_ROWS 4
+#define TRAIN_H 274
+#define TRAIN_ROW_H 54
+#define TRAIN_ROW_GAP 12
+#define TRAIN_ROW_Y(i) (TRAIN_Y + 48 + (i) * (TRAIN_ROW_H + TRAIN_ROW_GAP))
+#define TRAIN_ROWS 3
 #define TRAIN_ROW_ATK 0
 #define TRAIN_ROW_SPE 1
 #define TRAIN_ROW_DEF 2
-#define TRAIN_ROW_MEMO 3
 
 // Settings page 2's rows. See the essay above renderClockOptions().
 #define SET_ROWS 5
@@ -2323,12 +2324,21 @@ void handleTouch() {
   int16_t x, y;
   bool pressed = touch.getPoint(&x, &y, 1) > 0;
 
-  // saco de entrenamiento: cada toque cuenta al instante (aporrear rapido)
+  // saco de entrenamiento: each tap counts immediately; swipe > 85 px exits early
   if (sackOpen) {
     if (pressed && !wasPressed) {
+      tX0 = tXl = x;
+      tY0 = tYl = y;
       lastInteract = millis();
-      if (y < 72) leaveSack();       // tocar arriba = salir, conservando lo ganado
-      else sackTap();
+      sackTap();
+    } else if (pressed) {
+      tXl = x;
+      tYl = y;
+    } else if (wasPressed) {
+      if (abs(tXl - tX0) > 85 || abs(tYl - tY0) > 85) {
+        if (sackHits > 0 && deadlinePending(sackUntil)) sackHits--;
+        leaveSack();
+      }
     }
     wasPressed = pressed;
     return;
@@ -2542,6 +2552,7 @@ void onSwipeV(int dir) {
     }
     return;
   }
+  if (pet.hasLearnOffer()) return;
 
   // The pet tile itself (Option 1): UP opens launcher, DOWN opens quick controls.
   if (!confirmUntil && !feedMenuUntil) {
@@ -2948,7 +2959,7 @@ void onSwipe(int dir) {
       if (!clearHandover()) { sfxPlay(SFX_DENY); return; }
       partyPick = false;
     }
-    if (pet.ceremony || confirmUntil) return;
+    if (pet.ceremony || confirmUntil || uiCurrentScreen() == SCR_LEARN) return;
     int n = t - dir;   // the content follows the finger
     // IT BUMPS. This is the whole point of the axis: a horizontal swipe can no
     // longer close anything, so it cannot be confused with paging.
@@ -3004,6 +3015,7 @@ void onSwipe(int dir) {
     return;
   }
   if (gameOpen) { leaveGame(); return; }   // swipe out, keeping what you earned
+  if (sackOpen) { leaveSack(); return; }
   if (spdOpen) { leaveSpeed(); return; }
   if (memoOpen) { leaveMemo(); return; }
   if (jukeOpen) { jukeSwipe(dir); return; }
@@ -3141,15 +3153,7 @@ void onTap(int16_t x, int16_t y) {
       sfxPlay(SFX_TAP);
       return;
     }
-    if (y >= LANBTN_Y && y <= LANBTN_Y + LANBTN_H &&
-        x >= LANBTN_X && x <= LANBTN_X + LANBTN_W) {   // LAN battle
-      gymOpen = false; gymPick = false;
-      lan.state = LINK_OFF;
-      lanOpen = true;
-      sfxPlay(SFX_TAP);
-      return;
-    }
-    if (y > 380) { gymOpen = false; gymPick = false; arenaOpen = true; }
+    if (y > 380) { gymOpen = false; gymPick = false; arenaOpen = true; sfxPlay(SFX_TAP); }
     return;
   }
   if (gymOpen) {
@@ -3162,14 +3166,6 @@ void onTap(int16_t x, int16_t y) {
         gymRematch = false;
         gymHard = !gymHard;
       }
-      sfxPlay(SFX_TAP);
-      return;
-    }
-    if (x >= GYMBTN_X && x <= GYMBTN_X + GYMBTN_W &&
-        y >= GYMBTN_Y && y <= GYMBTN_Y + GYMBTN_H) {
-      gymOpen = false;
-      lan.state = LINK_OFF;
-      lanOpen = true;
       sfxPlay(SFX_TAP);
       return;
     }
@@ -3192,22 +3188,8 @@ void onTap(int16_t x, int16_t y) {
       pickOpen = true;
       return;
     }
-    if (y > 380) { gymOpen = false; arenaOpen = true; }
+    if (y > 380) { gymOpen = false; arenaOpen = true; sfxPlay(SFX_TAP); }
     return;
-  }
-  if (pet.hasLearnOffer()) {
-    for (int i = 0; i < MOVE_SLOTS; i++) {
-      int ry = LEARN_ROW_Y(i);
-      if (x < 70 || x > 396 || y < ry || y > ry + 50) continue;
-      sfxPlay(SFX_TAP);
-      pet.acceptLearn(i);
-      return;
-    }
-    if (x >= 70 && x <= 396 && y >= LEARN_SKIP_Y && y <= LEARN_SKIP_Y + 44) {
-      sfxPlay(SFX_TAP);
-      pet.declineLearn();
-    }
-    return;   // modal: nothing else on screen responds until it is answered
   }
   if (trainOpen) {
     bool inPanel = (x >= TRAIN_X && x <= TRAIN_X + TRAIN_W &&
@@ -3221,8 +3203,7 @@ void onTap(int16_t x, int16_t y) {
       trainOpen = false;
       if (i == TRAIN_ROW_ATK) startSack();
       else if (i == TRAIN_ROW_SPE) startSpeedGame();
-      else if (i == TRAIN_ROW_DEF) startGame();   // the ball game trains DEF
-      else startMemoGame();                       // and this one trains neither
+      else startGame();                           // the ball game trains DEF
       return;
     }
     return;
@@ -3329,6 +3310,20 @@ void onTap(int16_t x, int16_t y) {
   if (gameOpen) {
     gameTap(x, y);
     return;
+  }
+  if (pet.hasLearnOffer()) {
+    for (int i = 0; i < MOVE_SLOTS; i++) {
+      int ry = LEARN_ROW_Y(i);
+      if (x < 70 || x > 396 || y < ry || y > ry + 50) continue;
+      sfxPlay(SFX_TAP);
+      pet.acceptLearn(i);
+      return;
+    }
+    if (x >= 70 && x <= 396 && y >= LEARN_SKIP_Y && y <= LEARN_SKIP_Y + 44) {
+      sfxPlay(SFX_TAP);
+      pet.declineLearn();
+    }
+    return;   // modal: nothing else on screen responds until it is answered
   }
   if (choiceKind) {          // dialogo de decision: boton accion (arriba) / mantener (abajo)
     int c1t, c1b, c2t, c2b;
@@ -5056,7 +5051,6 @@ uint8_t uiCurrentScreen() {
   if (raidOpen) return SCR_RAID;
   if (townOpen) return SCR_TOWN;
   if (arenaOpen) return SCR_ARENA;
-  if (pet.hasLearnOffer()) return SCR_LEARN;
   if (gameOpen || sackOpen || spdOpen || memoOpen) return SCR_GAME;
   if (trainOpen) return SCR_TRAIN;
   if (jukeOpen) return SCR_JUKEBOX;
@@ -5064,6 +5058,7 @@ uint8_t uiCurrentScreen() {
   if (quickOpen) return SCR_QUICK;
   if (teamOpen) return SCR_TEAM;
   if (worldOpen) return SCR_WORLD;
+  if (pet.hasLearnOffer()) return SCR_LEARN;
   return SCR_MAIN;
 }
 
@@ -5626,10 +5621,6 @@ void render() {
     renderMedals();
     return;
   }
-  if (pet.hasLearnOffer()) {
-    renderLearn();
-    return;
-  }
   if (cardOpen) {
     renderCard();
     return;
@@ -5644,6 +5635,10 @@ void render() {
   }
   if (worldOpen) {
     renderWorld();
+    return;
+  }
+  if (pet.hasLearnOffer()) {
+    renderLearn();
     return;
   }
   int h = sceneHour();
@@ -5799,6 +5794,7 @@ void startGame() {
   gameUntil = deadlineIn(GAME_MS);
   gameScore = 0;
   gameMisses = 0;
+  gameGain = 0;
   gameNewHi = false;
   hitTime = 0;
   gamePetX = 233;
@@ -5820,7 +5816,7 @@ void respawnBall() {
 // happiness, and a pet that just played should be happier for it. The
 // gameOver/over guards stop a swipe during the results screen paying twice.
 void leaveGame() {
-  if (!gameOverUntil) pet.playResult(gameScore);
+  if (!gameOverUntil) gameGain = pet.playResult(gameScore);
   gameOpen = false;
 }
 void leaveSack() {
@@ -5840,10 +5836,6 @@ void gameTap(int16_t x, int16_t y) {
   // silently forfeiting the score, the speed training and the record.
   float dx = ballX - x, dy = ballY - y;
   bool onBall = (dx * dx + dy * dy < 74 * 74);
-  if (!onBall && y < 72) {  // tocar la cabecera = salir, conservando lo ganado
-    leaveGame();
-    return;
-  }
   if (onBall) {  // toque a la bola!
     gameScore++;
     sfxPlay(SFX_PLAY);
@@ -5881,7 +5873,7 @@ void stepGame() {
   // the clock, or three misses, whichever lands first
   if (gameUntil && !deadlinePending(gameUntil) && !gameOverUntil) {
     gameNewHi = (gameScore > pet.gameHi);
-    pet.playResult(gameScore);
+    gameGain = pet.playResult(gameScore);
     sfxPlay(gameNewHi && gameScore > 0 ? SFX_MEDAL : SFX_LEVEL);
     gameOverUntil = deadlineIn(4000);
     return;
@@ -5889,7 +5881,7 @@ void stepGame() {
   if (ballY > 384) {  // al suelo
     if (++gameMisses >= 3) {
       gameNewHi = (gameScore > pet.gameHi);
-      pet.playResult(gameScore);  // actualiza el record y da felicidad
+      gameGain = pet.playResult(gameScore);  // actualiza el record y da felicidad
       sfxPlay(gameNewHi && gameScore > 0 ? SFX_MEDAL : SFX_LEVEL);
       gameOverUntil = deadlineIn(4000);
     } else {
@@ -6039,23 +6031,29 @@ void renderGame() {
     snprintf(buf, sizeof(buf), T(S_SCORE_FMT), gameScore);
     gfx->setTextColor(ink);
     gfx->setTextSize(4);
-    gfx->setCursor(CX - strlen(buf) * 12, 160);
+    gfx->setCursor(CX - strlen(buf) * 12, 140);
     gfx->print(buf);
+    char g[22];
+    snprintf(g, sizeof(g), T(S_WIN_TRAIN_FMT), T(S_STAT_DEF), gameGain);
+    gfx->setTextColor(UI_BAR_OK);
+    gfx->setTextSize(3);
+    gfx->setCursor(CX - strlen(g) * 9, 198);
+    gfx->print(g);
     gfx->setTextSize(2);
     if (gameNewHi && gameScore > 0) {
       gfx->setTextColor(UI_BAR_WARN);
-      gfx->setCursor(CX - strlen(T(S_NEW_RECORD)) * 6, 214);
+      gfx->setCursor(CX - strlen(T(S_NEW_RECORD)) * 6, 244);
       gfx->print(T(S_NEW_RECORD));
     } else {
       char rec[20];
       snprintf(rec, sizeof(rec), T(S_RECORD_FMT), pet.gameHi);
       gfx->setTextColor(ink);
-      gfx->setCursor(CX - strlen(rec) * 6, 214);
+      gfx->setCursor(CX - strlen(rec) * 6, 244);
       gfx->print(rec);
     }
     const char *msg = gameScore >= 10 ? T(S_GREAT_JOY) : T(S_PLUS_JOY);
     gfx->setTextColor(ink);
-    gfx->setCursor(CX - strlen(msg) * 6, 250);
+    gfx->setCursor(CX - strlen(msg) * 6, 276);
     gfx->print(msg);
     gfx->flush();
     return;
@@ -7614,7 +7612,7 @@ static void wildGrantDrops() {
     wildDrops[wildDropN++] = k;
     btlSay(T(S_FOUND_ITEM), itemEntry(k).name);
   }
-  btlWinCoins = (uint32_t)(10 + wildLvl / 3 + (btlHard ? 10 : 0));
+  btlWinCoins = (uint32_t)(6 + wildLvl / 5 + (btlHard ? 6 : 0));
   worldAddCoins(btlWinCoins);
 }
 
@@ -7835,7 +7833,7 @@ static void btlResolve(uint8_t yourMove) {
     if (btlMode == BTL_REMATCH) {
       if (btlWon) {
         rematchRecordWin(btlRegion, btlRematchIdx);
-        btlWinCoins = (uint32_t)(120 + (uint32_t)btlRematchIdx * 15);
+        btlWinCoins = (uint32_t)(60 + (uint32_t)btlRematchIdx * 10);
         worldAddCoins(btlWinCoins);
         btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
         btlWinUntil = deadlineIn(60000);
@@ -8912,6 +8910,8 @@ void quizNextQuestion() {
 void startMemoGame() {
   if (pet.isEgg() || pet.sleeping || pet.ceremony) return;
   memoOpen = true;
+  memoFromPark = false;
+  memoCoins = 0;
   memoOver = false;
   memoBest = 0;
   memoNewHi = false;
@@ -8930,6 +8930,11 @@ static void memoFinish() {
   if (memoOver) return;
   memoNewHi = (memoBest > pet.quizHi);
   memoGain = pet.playQuiz(memoBest);
+  memoCoins = memoBest ? (uint8_t)(memoBest * 2 > 20 ? 20 : memoBest * 2) : 0;
+  if (memoCoins) {
+    worldAddCoins(memoCoins);
+    pet.saveNow();
+  }
   sfxPlay(memoNewHi && memoBest > 0 ? SFX_MEDAL : SFX_LEVEL);
   memoOver = true;
   memoOverAt = millis();
@@ -8940,6 +8945,7 @@ static void memoFinish() {
 void leaveMemo() {
   memoFinish();
   memoOpen = false;
+  if (memoFromPark) { memoFromPark = false; townOpen = true; townView = 3; }
 }
 
 void memoTap(int16_t x, int16_t y) {
@@ -8971,18 +8977,29 @@ void renderMemo() {
   const uint16_t ink = night ? UI_INK_NIGHT : UI_INK;
 
   if (memoOver) {
-    if (now - memoOverAt >= 3500) { memoOpen = false; gfx->flush(); return; }
+    if (now - memoOverAt >= 3500) {
+      memoOpen = false;
+      if (memoFromPark) { memoFromPark = false; townOpen = true; townView = 3; }
+      gfx->flush();
+      return;
+    }
     char b[24];
     snprintf(b, sizeof(b), T(S_MEMO_FMT), memoBest);
     gfx->setTextColor(ink);
     gfx->setTextSize(4);
     gfx->setCursor(CX - strlen(b) * 12, 150);
     gfx->print(b);
-    char g[22];
-    snprintf(g, sizeof(g), T(S_PLUS_JOY_FMT), memoGain);
+    char g[32];
+    if (memoCoins) {
+      char j[20];
+      snprintf(j, sizeof(j), T(S_PLUS_JOY_FMT), memoGain);
+      snprintf(g, sizeof(g), "%s  +%uC", j, (unsigned)memoCoins);
+    } else {
+      snprintf(g, sizeof(g), T(S_PLUS_JOY_FMT), memoGain);
+    }
     gfx->setTextColor(C565(0xd4, 0x52, 0x7e));
-    gfx->setTextSize(3);
-    gfx->setCursor(CX - strlen(g) * 9, 210);
+    gfx->setTextSize(memoCoins ? 2 : 3);
+    gfx->setCursor(CX - strlen(g) * (memoCoins ? 6 : 9), 210);
     gfx->print(g);
     gfx->setTextSize(2);
     if (memoNewHi && memoBest > 0) {
@@ -9493,10 +9510,7 @@ void renderGyms() {
       uiDrawTextRight(rx + rw - 14, y + 6, 18, 20, UIT_SMALL, UIT_SMALL, "*", UI_BAR_OK);
     }
   }
-  gfx->fillRoundRect(GYMBTN_X, GYMBTN_Y, GYMBTN_W, GYMBTN_H, 11, UI_BG_DAY);
-  gfx->drawRoundRect(GYMBTN_X, GYMBTN_Y, GYMBTN_W, GYMBTN_H, 11, UI_INK);
-  uiDrawTextCenter(GYMBTN_X + GYMBTN_W / 2, GYMBTN_Y, GYMBTN_H, GYMBTN_W - 12,
-                   UIT_SMALL, UIT_TINY, T(S_LAN), UI_INK);
+  uiDrawTextCenter(CX, 392, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
   uiChrome();
   gfx->flush();
 }
@@ -9703,14 +9717,6 @@ static void renderRegionPick(uint8_t mode) {
     gfx->setTextSize(2);
     gfx->setCursor(CX - (int)strlen(rl) * 6, LANBTN_Y + 14);
     gfx->print(rl);
-  }
-  if (forGyms) {
-    gfx->fillRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_BG_DAY);
-    gfx->drawRoundRect(LANBTN_X, LANBTN_Y, LANBTN_W, LANBTN_H, 11, UI_INK);
-    gfx->setTextColor(UI_INK);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - strlen(T(S_LAN)) * 6, LANBTN_Y + 14);
-    gfx->print(T(S_LAN));
   }
   if (pages > 1) {                        // dots: which page of regions this is
     int total = pages * 16 - 8;
@@ -10101,13 +10107,11 @@ void renderTeam() {
   snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned)gWorld.coins);
   uiDrawTextCenter(CX, 70, 20, 220, UIT_TINY, UIT_MICRO, sub, UI_BAR_WARN);
 
-  int pCount = !pet.isEgg() ? 1 : 0;
-  for (int i = 0; i < PARTY_SLOTS; i++) if (!party.slots[i].empty()) pCount++;
   int bCount = 0;
   if (party.box.data()) for (int i = 0; i < BOX_SLOTS; i++) if (!party.box[i].empty()) bCount++;
 
   char l0[20], l1[20], l2[20], l3[20];
-  snprintf(l0, sizeof(l0), "%d / %d", pCount, PARTY_SLOTS + 1);
+  snprintf(l0, sizeof(l0), "%u / %u", (unsigned)party.count(), (unsigned)PARTY_SLOTS);
   snprintf(l1, sizeof(l1), "%d / %d", bCount, BOX_SLOTS);
   snprintf(l2, sizeof(l2), T(S_BADGES_FMT), pet.badgeCount(false));
   snprintf(l3, sizeof(l3), "%u", (unsigned)pet.streak);
@@ -10223,7 +10227,7 @@ void renderQuick() {
   char vStr[16], bStr[16], sStr[16];
   snprintf(vStr, sizeof(vStr), "%s %u/10", audioEnabled() ? "ON" : "OFF", (unsigned)audioVolume());
   snprintf(bStr, sizeof(bStr), "LV %u/%u", (unsigned)gBrightLevel, (unsigned)BRIGHT_LEVELS);
-  snprintf(sStr, sizeof(sStr), "%u", (unsigned)pet.stepCount);
+  snprintf(sStr, sizeof(sStr), "%u", (unsigned)pet.stepsToday());
 
   const char *titles[4] = { "SOUND", "BRIGHT", T(gStepCounterEnabled ? S_STEP_ON : S_STEP_OFF), T(S_JUKEBOX) };
   const char *subs[4] = { vStr, bStr, sStr, jukeAudible() ? "PLAY" : "-" };
@@ -10371,21 +10375,28 @@ void renderTown() {
   }
 
   if (townView == 3) {
-    uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_PARK), UI_INK);
+    uiDrawTextCenter(CX, 34, 26, 260, UIT_MID, UIT_SMALL, T(S_PARK), UI_INK);
+    uiDrawTextCenter(CX, 62, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
     int16_t vDex = parkVisitorSpecies(day, (uint8_t)sceneHour());
-    gfx->fillRoundRect(78, 80, 310, 126, 16, UI_WHITE);
-    gfx->drawRoundRect(78, 80, 310, 126, 16, UI_INK);
+    gfx->fillRoundRect(78, 86, 310, 120, 16, UI_WHITE);
+    gfx->drawRoundRect(78, 86, 310, 120, 16,
+                       parkGreetedToday(pet) ? UI_INK : UI_BAR_OK);
     const uint8_t *th = thumbs.get(vDex);
-    if (th) drawThumb(th, CX - 48, 92, 3, false);
+    if (th) drawThumb(th, CX - 48, 94, 3, false);
+    const bool greeted = parkGreetedToday(pet);
+    const bool toast = deadlinePending(parkToastUntil);
+    const char *vBadge = toast ? "+10C +10" : greeted ? "*" : "+10C";
+    uint16_t vCol = toast ? UI_BAR_WARN : greeted ? UI_INK_SOFT : UI_BAR_OK;
+    uiDrawTextRight(78 + 310 - 14, 94, 20, 96, UIT_TINY, UIT_MICRO, vBadge, vCol);
     uiDrawTextCenter(CX, 178, 24, 280, UIT_SMALL, UIT_TINY, DEX_TBL[vDex].name, UI_INK);
 
-    gfx->fillRoundRect(78, 224, 310, 68, 16, UI_BAR_OK);
-    gfx->drawRoundRect(78, 224, 310, 68, 16, UI_INK);
-    uiDrawTextCenter(CX, 224, 68, 280, UIT_MID, UIT_SMALL, T(S_FISHING), UI_WHITE);
+    gfx->fillRoundRect(78, 222, 310, 68, 16, UI_BAR_OK);
+    gfx->drawRoundRect(78, 222, 310, 68, 16, UI_INK);
+    uiDrawTextCenter(CX, 222, 68, 280, UIT_MID, UIT_SMALL, T(S_FISHING), UI_WHITE);
 
-    gfx->fillRoundRect(78, 306, 310, 68, 16, UI_WHITE);
-    gfx->drawRoundRect(78, 306, 310, 68, 16, UI_INK);
-    uiDrawTextCenter(CX, 306, 68, 280, UIT_MID, UIT_SMALL, T(S_GAME_TITLE), UI_INK);
+    gfx->fillRoundRect(78, 304, 310, 68, 16, UI_WHITE);
+    gfx->drawRoundRect(78, 304, 310, 68, 16, UI_INK);
+    uiDrawTextCenter(CX, 304, 68, 280, UIT_MID, UIT_SMALL, T(S_MEMO), UI_INK);
     uiDrawTextCenter(CX, 398, 28, 180, UIT_SMALL, UIT_MICRO, T(S_BACK), UI_INK_SOFT);
     gfx->flush();
     return;
@@ -10488,17 +10499,25 @@ void townTap(int16_t x, int16_t y) {
   }
 
   if (townView == 3) {
-    if (x >= 78 && x <= 388 && y >= 224 && y <= 292) {
+    if (x >= 78 && x <= 388 && y >= 86 && y <= 206) {
+      int16_t vDex = parkVisitorSpecies(day, (uint8_t)sceneHour());
+      audioCry(vDex);
+      uint32_t gc = 0; uint8_t gj = 0;
+      if (parkGreetVisitor(pet, &gc, &gj)) parkToastUntil = deadlineIn(3000);
+      return;
+    }
+    if (x >= 78 && x <= 388 && y >= 222 && y <= 290) {
       sfxPlay(SFX_TAP);
       townOpen = false;
       startFishing();
       return;
     }
-    if (x >= 78 && x <= 388 && y >= 306 && y <= 374) {
-      if (pet.isEgg() || pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
+    if (x >= 78 && x <= 388 && y >= 304 && y <= 372) {
+      if (pet.isEgg() || pet.sleeping || pet.ceremony != CER_NONE) { sfxPlay(SFX_DENY); return; }
       sfxPlay(SFX_TAP);
       townOpen = false;
-      startGame();
+      startMemoGame();
+      memoFromPark = true;
       return;
     }
     return;
@@ -11216,7 +11235,14 @@ bool startWildBattle(uint8_t region, bool hard) {
   wildCaught = false;
   wildDropN = 0;
 
-  buildSquad(0, TRAINER_TEAM_MAX, squadMask);
+  uint8_t savedOrd[PARTY_SLOTS + 1];
+  memcpy(savedOrd, squadOrder, sizeof(savedOrd));
+  uint8_t savedOrdN = squadOrderN;
+  for (uint8_t i = 0; i <= PARTY_SLOTS; i++) squadOrder[i] = i;
+  squadOrderN = PARTY_SLOTS + 1;
+  buildSquad(0, TRAINER_TEAM_MAX, 0xFFFF);
+  memcpy(squadOrder, savedOrd, sizeof(savedOrd));
+  squadOrderN = savedOrdN;
   if (!btlSquadN) return false;
 
   // Built through Pet like every other opponent, so it uses the same stat
@@ -11309,27 +11335,18 @@ void renderTrain() {
   gfx->setCursor(CX - (int)strlen(T(S_TRAIN)) * 6, TRAIN_Y + 20);
   gfx->print(T(S_TRAIN));
 
-  const char *lbl[TRAIN_ROWS] = { T(S_TR_ATK), T(S_TR_SPE), T(S_TR_DEF), T(S_MEMO) };
-  uint8_t cur[TRAIN_ROWS] = { pet.trAtk, pet.trSpe, pet.trDef, 0 };
-  uint8_t cap[TRAIN_ROWS] = { pet.trMaxAtk(), pet.trMaxSpe(), pet.trMaxDef(), 0 };
+  const char *lbl[TRAIN_ROWS] = { T(S_TR_ATK), T(S_TR_SPE), T(S_TR_DEF) };
+  uint8_t cur[TRAIN_ROWS] = { pet.trAtk, pet.trSpe, pet.trDef };
+  uint8_t cap[TRAIN_ROWS] = { pet.trMaxAtk(), pet.trMaxSpe(), pet.trMaxDef() };
 
   for (int i = 0; i < TRAIN_ROWS; i++) {
     int y = TRAIN_ROW_Y(i);
     gfx->fillRoundRect(TRAIN_X + 18, y, TRAIN_W - 36, TRAIN_ROW_H, 12, UI_BG_DAY);
     gfx->drawRoundRect(TRAIN_X + 18, y, TRAIN_W - 36, TRAIN_ROW_H, 12, UI_INK);
-    uiDrawTextLeft(TRAIN_X + 32, y + 5, 20, TRAIN_W - 64, UIT_SMALL, UIT_TINY, lbl[i], UI_INK);
+    uiDrawTextLeft(TRAIN_X + 32, y + 7, 22, TRAIN_W - 64, UIT_SMALL, UIT_TINY, lbl[i], UI_INK);
 
-    // The MEMORY row has no bar, because it trains no stat -- it pays in joy and
-    // bond. Drawing a progress bar for it would promise a ceiling to fill, and
-    // there is none; the record goes there instead, which is what it does have.
-    if (i == TRAIN_ROW_MEMO) {
-      char r[22];
-      snprintf(r, sizeof(r), T(S_REC_FMT), pet.quizHi);
-      uiDrawTextLeft(TRAIN_X + 32, y + 27, 15, TRAIN_W - 64, UIT_MICRO, UIT_MICRO, r, UI_INK_SOFT);
-      continue;
-    }
     uint8_t pct = trainPct(cur[i], cap[i]);
-    int bx = TRAIN_X + 32, bw = TRAIN_W - 64, bh = 10, by = y + 30;
+    int bx = TRAIN_X + 32, bw = TRAIN_W - 64, bh = 12, by = y + 34;
     gfx->fillRoundRect(bx, by, bw, bh, 4, UI_TRACK);
     int fw = (bw - 4) * pct / 100;
     if (fw > 0)

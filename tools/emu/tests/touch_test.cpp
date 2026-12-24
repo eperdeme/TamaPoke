@@ -36,7 +36,21 @@ void setup();
 void loop();
 extern Pet pet;   // defined in the sketch
 extern bool trainOpen, sackOpen, gameOpen, menuOpen, cardOpen, movePickOpen, spdOpen;
-extern bool memoOpen;
+extern bool memoOpen, townOpen, exploreOpen, expedTab, worldOpen;
+extern uint8_t townView;
+extern uint16_t sackHits;
+extern float ballX, ballY;
+void leaveMemo();
+void leaveGame();
+void leaveSack();
+void startGame();
+void startSack();
+void pickDefault(uint8_t cap);
+uint8_t pickChosen();
+bool startWildBattle(uint8_t region, bool hard);
+extern const char *const SCREEN_NAME[];
+uint8_t uiCurrentScreen();
+void onTap(int16_t x, int16_t y);
 extern bool bagOpen, playerOpen;
 int uiMenuRowCenterY(int i);
 // The training menu's geometry, read from the firmware rather than restated here.
@@ -174,7 +188,6 @@ int main(int argc, char **argv) {
       { 0, &sackOpen, "STRENGTH routes to the punching bag" },
       { 1, &spdOpen,  "SPEED routes to the reaction test" },
       { 2, &gameOpen, "DEFENCE routes to the ball game" },
-      { 3, &memoOpen, "TYPES routes to the type quiz" },
     };
     for (const Route &r : route) {
       if (!trainOpen) click(tbx, tby);
@@ -188,6 +201,127 @@ int main(int argc, char **argv) {
     }
   }
   trainOpen = false;
+
+  // Park hosts the Type Quiz and returns cleanly to Park on exit.
+  {
+    townOpen = true; townView = 3;
+    click(233, 338);
+    if (!memoOpen || townOpen) { printf("FAIL: Park TYPES button did not open Type Quiz\n"); return 1; }
+    leaveMemo();
+    if (memoOpen || !townOpen || townView != 3) {
+      printf("FAIL: leaving Park Type Quiz did not return to Park\n");
+      return 1;
+    }
+    townOpen = false; townView = 0;
+    printf("PASS: Park Type Quiz launches from Park and returns to Park\n");
+  }
+
+  // Minigame top-tap must NOT exit early (Issue #24 / #48 feedback).
+  {
+    startGame();
+    ballX = 350; ballY = 300;
+    onTap(233, 30);
+    onTap(233, 30);
+    if (!gameOpen) { printf("FAIL: top taps closed the ball game\n"); return 1; }
+    leaveGame();
+    printf("PASS: top taps do not close the ball game\n");
+
+    startSack();
+    click(233, 30);
+    click(233, 30);
+    if (!sackOpen || sackHits < 2) {
+      printf("FAIL: top taps closed the bag game or missed hits (open=%d hits=%u)\n",
+             (int)sackOpen, (unsigned)sackHits);
+      return 1;
+    }
+    leaveSack();
+    printf("PASS: top taps count hits without closing the bag game\n");
+  }
+
+  // Wild battles always bring the full carried team regardless of prior 3v3 squadMask.
+  {
+    PartyMon savedParty[PARTY_SLOTS];
+    for (int i = 0; i < PARTY_SLOTS; i++) {
+      savedParty[i] = party.slots[i];
+      PartyMon m; m.dex = 10 + i; m.level = 30; m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
+      party.replaceAt(i, m);
+    }
+    pickDefault(3);
+    if (pickChosen() != 3) { printf("FAIL: pickDefault(3) did not set 3 chosen\n"); return 1; }
+    if (!startWildBattle(0, false) || btlSquadN != 6 || btlSquad[0].dex != pet.speciesId) {
+      printf("FAIL: wild battle reused shrunk squadMask (n=%u lead=%d want=%d)\n",
+             (unsigned)btlSquadN, (int)btlSquad[0].dex, (int)pet.speciesId);
+      return 1;
+    }
+    if (pickChosen() != 3) { printf("FAIL: wild battle overwrote saved 3-mon picker mask\n"); return 1; }
+    battleOpen = false;
+    for (int i = 0; i < PARTY_SLOTS; i++) {
+      if (savedParty[i].empty()) party.releaseAt(i);
+      else party.replaceAt(i, savedParty[i]);
+    }
+    printf("PASS: wild battle brings full 6-mon team after a 3v3 selection\n");
+  }
+
+  // stepsToday() resets to 0 on a new day without waiting for a new footfall.
+  {
+    uint32_t oldEpoch = pet.lastSeenEpoch, oldDay = pet.stepDay, oldCount = pet.stepCount;
+    pet.stepDay = 1;
+    pet.stepCount = 500;
+    pet.lastSeenEpoch = 10UL * 86400UL;
+    if (pet.stepsToday() != 0) {
+      printf("FAIL: stepsToday() did not reset on a new day (%lu)\n", (unsigned long)pet.stepsToday());
+      return 1;
+    }
+    pet.lastSeenEpoch = oldEpoch; pet.stepDay = oldDay; pet.stepCount = oldCount;
+    printf("PASS: stepsToday() resets to 0 on a new day before any step\n");
+  }
+
+  // Pending move-learn offer must NOT hijack WORLD/EXPEDITION taps (Issue #48 loop bug).
+  {
+    uint32_t savedAge = pet.ageMinutes;
+    uint8_t savedLastLearn = pet.lastLearnLevel, savedLearnQ = pet.learnQCount;
+    uint8_t savedMoves[MOVE_SLOTS];
+    memcpy(savedMoves, pet.moves, sizeof(savedMoves));
+    pet.ageMinutes = 40 * MINUTES_PER_LEVEL;
+    pet.relearnFromLevel();
+    pet.lastLearnLevel = 0;
+    pet.learnQCount = 0;
+    pet.checkLearnGates();
+    if (!pet.hasLearnOffer()) { printf("FAIL: could not queue learn offer for loop guard test\n"); return 1; }
+    exploreOpen = true; expedTab = true; worldOpen = false;
+    if (strcmp(SCREEN_NAME[uiCurrentScreen()], "explore") != 0) {
+      printf("FAIL: explore screen lost precedence to learn offer (got %s)\n",
+             SCREEN_NAME[uiCurrentScreen()]);
+      return 1;
+    }
+    click(233, 415);  // back: expedTab -> explore
+    click(233, 415);  // back: explore -> world
+    if (!worldOpen || exploreOpen || strcmp(SCREEN_NAME[uiCurrentScreen()], "world") != 0) {
+      printf("FAIL: backing out of expedition did not land on WORLD (got %s)\n",
+             SCREEN_NAME[uiCurrentScreen()]);
+      return 1;
+    }
+    worldOpen = false;
+    // Now on Home, SCR_LEARN takes over cleanly and answers the offer.
+    if (strcmp(SCREEN_NAME[uiCurrentScreen()], "learn") != 0) {
+      printf("FAIL: Home did not present pending learn offer (got %s)\n",
+             SCREEN_NAME[uiCurrentScreen()]);
+      return 1;
+    }
+    uint8_t offered = pet.learnOffer();
+    click(233, 104);
+    if (pet.moves[0] != offered || worldOpen || exploreOpen) {
+      printf("FAIL: learn offer on Home did not apply move cleanly\n");
+      return 1;
+    }
+    while (pet.hasLearnOffer()) pet.declineLearn();
+    pet.ageMinutes = savedAge;
+    pet.lastLearnLevel = savedLastLearn;
+    pet.learnQCount = savedLearnQ;
+    memcpy(pet.moves, savedMoves, sizeof(pet.moves));
+    pet.saveNow();
+    printf("PASS: expedition/world backing out avoids Move-Learn loop and Home handles offer\n");
+  }
 
   click(233, 60);                        // name/status band opens the menu
   if (!menuOpen) { printf("FAIL: name band did not open the menu\n"); return 1; }
@@ -307,6 +441,7 @@ int main(int argc, char **argv) {
   // ---- level-up learn prompt: accept into a slot, and decline.
   // Past level 36, so LEER@15 / FLAMETHROWER@34 / WING ATTACK@36 are all in
   // range and more of them exist than there are slots.
+  cardOpen = false;
   pet.ageMinutes = 40 * MINUTES_PER_LEVEL;
   pet.relearnFromLevel();
   pet.lastLearnLevel = 0;

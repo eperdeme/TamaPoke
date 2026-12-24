@@ -193,14 +193,15 @@ uint32_t worldExpedStepsWalked(const Pet &p) {
 bool worldExpedClaim(Pet &p, Inventory &inv, uint32_t nowEpoch, uint32_t nowMs,
                      ItemKey *outDrops, uint8_t *outDropN, uint32_t *outCoins) {
   if (!worldExpedReady(nowEpoch, nowMs)) return false;
-  uint8_t want = (uint8_t)(1 + (gWorld.expedDurIdx < EXPED_DURS ? gWorld.expedDurIdx : 0));
   uint32_t walked = worldExpedStepsWalked(p);
+  uint32_t seed = (uint32_t)(p.lastSeenEpoch ^ (uint32_t)p.speciesId * 2654435761UL ^ walked ^ nowMs);
+  uint8_t dur = gWorld.expedDurIdx < EXPED_DURS ? gWorld.expedDurIdx : 0;
+  uint8_t want = (dur == 0) ? (uint8_t)(xorshift32(seed) & 1u) : dur;
   if (walked >= EXPED_STEP_BONUS) want++;
   if (want > 4) want = 4;
 
   ItemKey got[4] = {};
   uint8_t gotN = 0;
-  uint32_t seed = (uint32_t)(p.lastSeenEpoch ^ (uint32_t)p.speciesId * 2654435761UL ^ walked ^ nowMs);
   for (uint8_t i = 0; i < want; i++) {
     uint32_t r = xorshift32(seed);
     ItemKey k = inv.grantWeightedDrop(r, got, gotN);
@@ -288,7 +289,7 @@ ItemKey martRowItem(uint8_t row, uint32_t day) {
 }
 
 uint16_t martRowBasePrice(uint8_t row) {
-  static const uint16_t BASE[MART_ROWS] = { 10, 30, 60, 75 };
+  static const uint16_t BASE[MART_ROWS] = { 25, 60, 120, 150 };
   return row < MART_ROWS ? BASE[row] : 0;
 }
 
@@ -377,6 +378,30 @@ int16_t parkVisitorSpecies(uint32_t day, uint8_t hour) {
     if (speciesShowable(d)) return d;
   }
   return 25;
+}
+
+bool parkGreetedToday(const Pet &p) {
+  uint32_t day = worldEffectiveDay(p);
+  if (gWorld.townDay != day) return false;
+  return (gWorld.townFlagsToday & WFLAG_PARK_GREET) != 0;
+}
+
+bool parkGreetVisitor(Pet &p, uint32_t *outCoins, uint8_t *outJoy) {
+  if (outCoins) *outCoins = 0;
+  if (outJoy) *outJoy = 0;
+  if (p.isEgg() || p.sleeping || p.ceremony != CER_NONE) return false;
+  uint32_t day = worldEffectiveDay(p);
+  worldSyncDay(day);
+  if (gWorld.townFlagsToday & WFLAG_PARK_GREET) return false;
+  gWorld.townFlagsToday |= WFLAG_PARK_GREET;
+  worldAddCoins(10U);
+  uint8_t beforeJoy = p.joy;
+  p.joy = (uint8_t)(p.joy + 10 > 100 ? 100 : p.joy + 10);
+  if (p.bond < 100) p.bond++;
+  if (outCoins) *outCoins = 10U;
+  if (outJoy) *outJoy = (uint8_t)(p.joy - beforeJoy);
+  p.saveNow();
+  return true;
 }
 
 bool parkFishCatch(Pet &p, Inventory &inv, uint16_t streak,

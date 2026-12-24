@@ -166,13 +166,13 @@ static void fixture(const Case &test) {
     pet.dexShinyReg[index] = (uint8_t)(0xAA - index);
   }
   bool losing = test.ending == Ending::Loss;
+  uint8_t growl = 0;
   pet.dbgHatchAs(losing ? 1 : 9, true);
   pet.ageMinutes = losing ? 0 : 99 * MINUTES_PER_LEVEL;
   pet.ivAtk = pet.ivDef = pet.ivSpe = pet.ivHp = losing ? 0 : 31;
   pet.trAtk = losing ? 0 : 20; pet.trDef = losing ? 0 : 22; pet.trSpe = losing ? 0 : 24;
   pet.relearnFromLevel();
   if (losing) {
-    uint8_t growl = 0;
     for (uint8_t move = 1; move < MOVE_COUNT; move++)
       if (!strcmp(MOVE_TBL[move].name, "GROWL")) growl = move;
     require(growl != 0, "loss fixture needs the real Growl move");
@@ -194,10 +194,12 @@ static void fixture(const Case &test) {
   unsigned members = test.boxCapture ? PARTY_SLOTS : PARTY_SLOTS - 1;
   for (unsigned slot = 0; slot < members; slot++) {
     PartyMon member{};
-    member.dex = species[slot]; member.level = 10 + slot;
-    member.stateVersion = 1; member.ageMinutes = (member.level - 1) * MINUTES_PER_LEVEL;
-    member.ivAtk = 13 + slot; member.ivDef = 20; member.ivSpe = 9; member.ivHp = 28;
-    member.trAtk = 6; member.trDef = 7; member.trSpe = 8;
+    member.dex = species[slot]; member.level = losing ? 1 : (10 + slot);
+    member.stateVersion = 1; member.ageMinutes = losing ? 0 : (member.level - 1) * MINUTES_PER_LEVEL;
+    member.ivAtk = losing ? 0 : (13 + slot); member.ivDef = losing ? 0 : 20;
+    member.ivSpe = losing ? 0 : 9; member.ivHp = losing ? 0 : 28;
+    member.trAtk = losing ? 0 : 6; member.trDef = losing ? 0 : 7; member.trSpe = losing ? 0 : 8;
+    if (losing) member.moves[0] = growl;
     member.shiny = slot % 2;
     snprintf(member.nick, sizeof(member.nick), "PARTY %u", slot);
     require(party.add(member), "could not seed disposable party");
@@ -267,7 +269,9 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     if (test.ending == Ending::Loss) click(233, EXPLORE_DIF_Y + EXPLORE_DIF_H / 2);
     click(EXPLORE_BTN_X + EXPLORE_BTN_W / 2, EXPLORE_BTN_Y + EXPLORE_BTN_H / 2);
   }
-  require(battleOpen && btlPetIn && btlSquadN == 1 && btlWild == !test.gym,
+  const uint8_t wantSquad = test.gym ? 1
+    : (uint8_t)(1 + party.count() > TRAINER_TEAM_MAX ? TRAINER_TEAM_MAX : 1 + party.count());
+  require(battleOpen && btlPetIn && btlSquadN == wantSquad && btlWild == !test.gym,
           "missing milestone: real battle did not start");
   waitMusic(MUS_BATTLE);
   printf("MILESTONE battle-started %s sound=%s music-writes=%zu\n", test.name, sound, audioRuntime.battleWrites);
@@ -303,7 +307,7 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
       preserved.box[boxSlot] = caught;
     }
   } else {
-    for (unsigned tap = 0; tap < 300 && !btlOver; tap++) {
+    for (unsigned tap = 0; tap < 1200 && !btlOver; tap++) {
       if (btlMsgCount) { click(233, 320); continue; }
       if (btlMenu == 0) { cell(0); continue; }
       uint8_t move = test.ending == Ending::Loss ? btlYou.moves[0] : aiChooseMove(btlYou, btlFoe, true);

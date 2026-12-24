@@ -394,6 +394,7 @@ void audioBegin() {
 
 void sfxPlay(uint8_t id) {
   if (!gReady || !gOn || !gQ) return;
+  if (id == SFX_TAP && audioCurrentTrack() != 0xFF) return;
   AudioReq r = { AUD_SFX, id, 0, nullptr, 0 };
   xQueueSend(gQ, &r, 0);  // descarta si la cola esta llena
 }
