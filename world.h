@@ -32,8 +32,8 @@ enum : uint8_t { FLAVOR_SPICY = 0, FLAVOR_DRY, FLAVOR_SWEET, FLAVOR_BITTER, FLAV
 #define TOWN_BOND_DAY       4
 #define TOWN_ENERGY_MIN     10
 #define TOWN_ENERGY_COST    5
-#define TOWN_CAFE_PRICE     15
-#define TOWN_CENTER_PRICE   20
+#define TOWN_CAFE_PRICE     20
+#define TOWN_CENTER_PRICE   30
 
 #define MART_ROWS           4
 
@@ -50,6 +50,7 @@ enum : uint8_t {
   WFLAG_CENTER_FREE = 0x02,
   WFLAG_FISH_ITEM   = 0x04,
   WFLAG_RAID_BONUS  = 0x08,
+  WFLAG_PARK_GREET  = 0x10,
 };
 
 struct WorldState {
@@ -128,6 +129,8 @@ int8_t cafeKnownFavorite(const Pet &p);
 bool cafeBuyTreat(Pet &p, uint8_t flavor, int8_t *outReaction); // +1 liked, 0 meh, -1 disliked
 
 int16_t parkVisitorSpecies(uint32_t day, uint8_t hour);
+bool parkGreetedToday(const Pet &p);
+bool parkGreetVisitor(Pet &p, uint32_t *outCoins, uint8_t *outJoy);
 bool parkFishCatch(Pet &p, Inventory &inv, uint16_t streak,
                    uint32_t *outCoins, ItemKey *outItem);
 

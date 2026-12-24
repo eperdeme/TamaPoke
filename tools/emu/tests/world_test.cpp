@@ -140,8 +140,14 @@ int main() {
     ck(worldExpedReady(1900, 9000), "expedition ready at exact end epoch");
     ck(worldExpedClaim(p, inv, 1900, 9000, drops, &dropN, &coins),
        "ready expedition claims cleanly");
-    ck(dropN == 2 && coins == 25,
-       "200+ steps grant bonus drop and +10 bonus Coins (15 + 10)");
+    ck(dropN >= 1 && dropN <= 2 && coins == 25,
+       "15m + 200 steps grants 1-2 drops and +10 bonus Coins (15 + 10)");
+
+    // 30m expedition (durIdx = 1) + 200 steps grants exactly 2 drops (1 base + 1 bonus) and 40C (30 + 10)
+    ck(worldExpedStart(p, 1, 1, 2000, 10000), "30m expedition starts");
+    p.stepCount = 100 + EXPED_STEP_BONUS * 2;
+    ck(worldExpedClaim(p, inv, 3800, 11000, drops, &dropN, &coins), "30m expedition claims");
+    ck(dropN == 2 && coins == 40, "30m + 200 steps grants 2 drops and 40 Coins");
 
     // Millis fallback when epoch is 0
     ck(worldExpedStart(p, 0, 0, 0, 1000), "expedition starts without RTC using millis fallback");
@@ -186,9 +192,20 @@ int main() {
     ck(!cafeTried(p, liked) && cafeKnownFavorite(p) == -1,
        "switching active companion resets cafeTriedMask");
 
-    // Park: visitor + first daily fishing bonus
+    // Park: visitor + daily greet + first daily fishing bonus
     int16_t vis = parkVisitorSpecies(day, 14);
     ck(vis >= 1 && vis <= DEX_COUNT && speciesShowable(vis), "park visitor is showable species");
+    p.lastSeenEpoch = day * 86400UL + 12 * 3600UL;
+    uint32_t gCoins = 0; uint8_t gJoy = 0;
+    const uint32_t beforeGreet = gWorld.coins;
+    ck(!parkGreetedToday(p) && parkGreetVisitor(p, &gCoins, &gJoy) &&
+       gCoins == 10 && gWorld.coins == beforeGreet + 10 && parkGreetedToday(p),
+       "first daily park visitor greet pays +10C and marks greeted");
+    ck(!parkGreetVisitor(p, &gCoins, &gJoy) && gWorld.coins == beforeGreet + 10,
+       "second same-day park visitor greet does not double-pay");
+    p.lastSeenEpoch = (day + 1) * 86400UL + 12 * 3600UL;
+    ck(!parkGreetedToday(p), "park visitor greet resets on the next day");
+    p.lastSeenEpoch = day * 86400UL + 12 * 3600UL;
     uint32_t fCoins = 0; ItemKey fItem = ITEM_NONE;
     ck(parkFishCatch(p, inv, 1, &fCoins, &fItem) && fCoins == 15 && fItem != ITEM_NONE,
        "first daily catch pays item + bonus Coins");

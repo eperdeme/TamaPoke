@@ -545,8 +545,8 @@ the games: **they cap training.**
 Training: **STRENGTH** ← the bag, **SPEED** ← the reaction test, **DEFENSE** ← the
 ball game (and still 1 h of wellbeing passively). **VIT** can't be trained. All three
 live in the training menu now; the ball moved off the home row when it became
-defence's trainer. The **type quiz** shares that menu and trains nothing — it
-pays in joy and bond, which is why it is the one row with no progress bar.
+defence's trainer. The **type quiz** lives in **Town → Park** alongside
+Fishing and trains nothing — it pays in joy, bond, and Coins.
 
 **TMs unlock at level 40**, all of them, and nothing before. A TM carries no level
 requirement in the data — true of the games, wrong here, because a young creature
