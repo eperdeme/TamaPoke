@@ -67,6 +67,10 @@ public:
   }
 
   void drawGlyphRun(const UiFont &f, int x, int baseY, const uint8_t *buf, size_t len, uint16_t col) {
+#ifdef TAMA_EMU_GFX
+    recordText((const char *)buf, len, x, baseY - f.ascent,
+               uiFontMeasure(f, (const char *)buf, len), f.height, col);
+#endif
     uint16_t *fb = getFramebuffer();
     const int fr = col >> 11, fg = (col >> 5) & 63, fb_ = col & 31;
     for (size_t k = 0; k < len; k++) {
@@ -986,8 +990,10 @@ int8_t btlSwapWho = -1;        // 0 = your side, 1 = the foe's, -1 = nothing due
 uint8_t btlMenu = 0;
 #define BTL_LUNGE_MS 260
 #define BTL_HIT_MS 420
-char btlMsg[6][40];
+#define BTL_MSG_MAX 16
+char btlMsg[BTL_MSG_MAX][40];
 uint8_t btlMsgCount = 0;   // queued lines; a tap shows the next
+uint32_t btlMsgDropped = 0;
 #define BTL_CELL_W 160
 #define BTL_CELL_H 54
 #define BTL_GRID_X 69
@@ -7150,7 +7156,7 @@ static void btlFreeSprites() {
 }
 
 static void btlSay(const char *fmt, ...) {
-  if (btlMsgCount >= 6) return;
+  if (btlMsgCount >= BTL_MSG_MAX) { btlMsgDropped++; return; }
   va_list ap;
   va_start(ap, fmt);
   vsnprintf(btlMsg[btlMsgCount], sizeof(btlMsg[0]), fmt, ap);
@@ -7614,6 +7620,8 @@ static void wildGrantDrops() {
   }
   btlWinCoins = (uint32_t)(6 + wildLvl / 5 + (btlHard ? 6 : 0));
   worldAddCoins(btlWinCoins);
+  if (btlWinCoins > 0) btlSay(T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+  pet.saveNow();
 }
 
 // Where a caught creature goes. It reuses the SAME slot-finding path a farewell
@@ -7825,6 +7833,7 @@ static void btlResolve(uint8_t yourMove) {
       btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
       btlWinCoins = (uint32_t)(30 + (uint32_t)btlTrainer * 10 + (btlHard ? 40 : 0));
       worldAddCoins(btlWinCoins);
+      pet.saveNow();
     }
     audioMusic(btlWon ? MUS_VICTORY : MUS_NONE);
     if (btlWon) sfxPlay(SFX_VICTORY);
@@ -7836,6 +7845,7 @@ static void btlResolve(uint8_t yourMove) {
         btlWinCoins = (uint32_t)(60 + (uint32_t)btlRematchIdx * 10);
         worldAddCoins(btlWinCoins);
         btlWinItem = bag.grantWeightedDrop((uint32_t)random(0x7fffffff));
+        pet.saveNow();
         btlWinUntil = deadlineIn(60000);
         return;
       }
@@ -7847,9 +7857,11 @@ static void btlResolve(uint8_t yourMove) {
         uint32_t c = 0; ItemKey drop = ITEM_NONE;
         towerOnWin(pet, bag, &c, &drop);
         btlWinCoins = c; btlWinItem = drop;
-        btlSay(T(S_COINS_FMT), (unsigned)c);
+        if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemEntry(drop).name);
+        if (c > 0) btlSay(T(S_COINS_GAIN_FMT), (unsigned long)c);
       } else {
         towerOnLoss();
+        pet.saveNow();
         btlSay("%s", T(S_BTL_LOSE));
       }
       return;
@@ -7865,7 +7877,8 @@ static void btlResolve(uint8_t yourMove) {
           btlWinCoins = c; btlWinItem = drop;
           raidStage = RAID_STAGES;
           raidBossCatchReady = true;
-          btlSay(T(S_COINS_FMT), (unsigned)c);
+          if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemEntry(drop).name);
+          if (c > 0) btlSay(T(S_COINS_GAIN_FMT), (unsigned long)c);
         }
       } else {
         raidStage = 0;
@@ -7975,28 +7988,29 @@ static void btlEaseBars() {
 // message box as "It's super effective!", with the badge awarded silently.
 void renderWin() {
   const char *foeTitle = (btlTrainer >= 0) ? BTL_TRAINERS[btlTrainer].name : btlCustomName;
+  const int badgeIdx = (btlTrainer >= 0) ? btlTrainer : (btlMode == BTL_REMATCH ? (int)btlRematchIdx : -1);
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
   gfx->setTextColor(UI_BAR_WARN);
   gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(T(S_BTL_WIN)) * 9, 54);
+  gfx->setCursor(CX - strlen(T(S_BTL_WIN)) * 9, 48);
   gfx->print(T(S_BTL_WIN));
 
   char l[40];
   snprintf(l, sizeof(l), T(S_BTL_BEAT), foeTitle);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 96);
+  gfx->setCursor(CX - (int)strlen(l) * 6, 86);
   gfx->print(l);
 
   // the badge, large, with the hard-mode halo if that is how it was won
-  if (btlTrainer >= 0 && btlTrainer < TRAINER_GYMS) {
-    int by = 190;
+  if (badgeIdx >= 0 && badgeIdx < TRAINER_GYMS) {
+    int by = 176;
     if (btlHard) {
       for (int r = 62; r >= 56; r--) gfx->drawCircle(CX, by, r, r % 2 ? 0xFEA0 : 0xFF60);
     }
-    const BadgeArt *a = badgeArtFor(btlRegion, btlTrainer);
+    const BadgeArt *a = badgeArtFor(btlRegion, badgeIdx);
     if (a) {
       for (int r = 0; r < BADGE_PX; r++)
         for (int c = 0; c < BADGE_PX; c++) {
@@ -8009,11 +8023,11 @@ void renderWin() {
     } else {
       // This region has no badge art. Say so with a plain medal in the leader's
       // type colour rather than borrowing another region's badge.
-      const Trainer &tr = TRAINER_SETS[btlRegion % GYM_REGIONS].list[btlTrainer];
+      const Trainer &tr = TRAINER_SETS[btlRegion % GYM_REGIONS].list[badgeIdx];
       gfx->fillCircle(CX, by, 26, typeColor(tr.type));
       gfx->drawCircle(CX, by, 26, UI_INK);
       char n[4];
-      snprintf(n, sizeof(n), "%u", (unsigned)(btlTrainer + 1));
+      snprintf(n, sizeof(n), "%u", (unsigned)(badgeIdx + 1));
       gfx->setTextSize(3);
       gfx->setTextColor(typeColorIsLight(tr.type) ? UI_INK : UI_WHITE);
       gfx->setCursor(CX - (int)strlen(n) * 9, by - 11);
@@ -8022,14 +8036,14 @@ void renderWin() {
     if (btlNewBadge) {
       gfx->setTextColor(UI_BAR_OK);
       gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(T(S_BTL_NEWBADGE)) * 6, 266);
+      gfx->setCursor(CX - strlen(T(S_BTL_NEWBADGE)) * 6, 246);
       gfx->print(T(S_BTL_NEWBADGE));
     }
   }
   snprintf(l, sizeof(l), T(S_BADGES_FMT), pet.badgeCountIn(btlRegion, btlHard));
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(l) * 6, 294);
+  gfx->setCursor(CX - (int)strlen(l) * 6, 272);
   gfx->print(l);
 
   // what the win was worth beyond the badge
@@ -8039,32 +8053,35 @@ void renderWin() {
              T(NAMES[btlTrainWhich % 3]), btlTrainGain);
     gfx->setTextColor(UI_BAR_OK);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 322);
+    gfx->setCursor(CX - (int)strlen(l) * 6, 298);
     gfx->print(l);
-  } else if (btlPetIn && btlTrainer >= 0) {
+  } else if (btlPetIn && badgeIdx >= 0) {
     gfx->setTextColor(UI_INK_SOFT);
     gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 326);
+    gfx->setCursor(CX - (int)strlen(T(S_WIN_MAXED)) * 3, 302);
     gfx->print(T(S_WIN_MAXED));
   }
-  if (btlWinCoins > 0 && btlWinItem == ITEM_NONE) {
-    snprintf(l, sizeof(l), T(S_COINS_FMT), (unsigned)btlWinCoins);
-    gfx->setTextColor(UI_BAR_WARN);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 350);
-    gfx->print(l);
-  }
+  int ry = 326;
   if (btlWinItem != ITEM_NONE) {
     snprintf(l, sizeof(l), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
     gfx->setTextColor(UI_TEXT_WARN);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(l) * 6, 350);
+    gfx->setCursor(CX - (int)strlen(l) * 6, ry);
     gfx->print(l);
+    ry += 26;
+  }
+  if (btlWinCoins > 0) {
+    snprintf(l, sizeof(l), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+    gfx->setTextColor(UI_BAR_WARN);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(l) * 6, ry);
+    gfx->print(l);
+    ry += 26;
   }
 
   gfx->setTextColor(UI_INK_SOFT);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 386);
+  gfx->setCursor(CX - strlen(T(S_BACK)) * 6, 392);
   gfx->print(T(S_BACK));
   gfx->flush();
 }
@@ -9958,7 +9975,7 @@ void drawMenu() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
   char cBuf[24];
-  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned long)gWorld.coins);
   uiDrawTextCenter(CX, 44, 24, 240, UIT_SMALL, UIT_TINY, cBuf, UI_BAR_WARN);
 
   if (menuPage >= MENU_PAGES) menuPage = 0;
@@ -10089,7 +10106,7 @@ void exploreViewTap(int16_t x, int16_t y) {
       if (worldExpedClaim(pet, bag, pet.lastSeenEpoch, millis(), drops, &dn, &coins)) {
         pet.saveNow();
         if (dn > 0) snprintf(expedToast, sizeof(expedToast), "+%uC  %s", (unsigned)coins, itemEntry(drops[0]).name);
-        else snprintf(expedToast, sizeof(expedToast), T(S_COINS_FMT), (unsigned)coins);
+        else snprintf(expedToast, sizeof(expedToast), T(S_COINS_GAIN_FMT), (unsigned long)coins);
         expedToastUntil = deadlineIn(4000);
         sfxPlay(SFX_MEDAL);
       } else {
@@ -10104,7 +10121,7 @@ void renderTeam() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_TEAM), UI_INK);
   char sub[28];
-  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned long)gWorld.coins);
   uiDrawTextCenter(CX, 70, 20, 220, UIT_TINY, UIT_MICRO, sub, UI_BAR_WARN);
 
   int bCount = 0;
@@ -10162,7 +10179,7 @@ void renderWorld() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_WORLD), UI_INK);
   char sub[28];
-  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  snprintf(sub, sizeof(sub), T(S_COINS_FMT), (unsigned long)gWorld.coins);
   uiDrawTextCenter(CX, 70, 20, 220, UIT_TINY, UIT_MICRO, sub, UI_BAR_WARN);
 
   char l0[24], l3[24];
@@ -10288,7 +10305,7 @@ void renderTown() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uint32_t day = worldEffectiveDay(pet);
   char cBuf[24];
-  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned long)gWorld.coins);
 
   if (townView == 0) {
     uiDrawTextCenter(CX, 38, 28, 260, UIT_MID, UIT_SMALL, T(S_TOWN), UI_INK);
@@ -10608,7 +10625,7 @@ void fishTap(int16_t x, int16_t y) {
     if (drop != ITEM_NONE)
       snprintf(fishMsg, sizeof(fishMsg), "+%uC %s", (unsigned)coins, itemEntry(drop).name);
     else
-      snprintf(fishMsg, sizeof(fishMsg), T(S_COINS_FMT), (unsigned)coins);
+      snprintf(fishMsg, sizeof(fishMsg), T(S_COINS_GAIN_FMT), (unsigned long)coins);
     fishState = 3;
     fishMsgUntil = deadlineIn(1600);
     sfxPlay(SFX_MEDAL);
@@ -10620,7 +10637,7 @@ void renderArena() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uiDrawTextCenter(CX, 36, 26, 260, UIT_MID, UIT_SMALL, T(S_ARENA), UI_INK);
   char cBuf[24];
-  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned)gWorld.coins);
+  snprintf(cBuf, sizeof(cBuf), T(S_COINS_FMT), (unsigned long)gWorld.coins);
   uiDrawTextCenter(CX, 64, 20, 220, UIT_TINY, UIT_MICRO, cBuf, UI_BAR_WARN);
 
   char sub0[28], sub1[28];

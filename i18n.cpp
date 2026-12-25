@@ -57,7 +57,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "COSTA", "BOSQUE", "VOLCAN", "RUINAS", "ENVIAR", "RECOGER",
     "PICANTE", "SECO", "DULCE", "AMARGO", "ACIDO",
     "CUIDADO EXTRA", "GRATIS", "RAPIDO", "MAS...", "ARRIBA",
-    "PISO %u", "RETAR", "FASE %u/3", "ATRAPAR JEFE", "LANZAR", "TIRA YA!" },
+    "PISO %u", "RETAR", "FASE %u/3", "ATRAPAR JEFE", "LANZAR", "TIRA YA!", "MONEDAS +%lu" },
   // ---------------- EN ----------------
   {
     "Evolving!", "Yum yum!", "It likes it!", "It's hungry!", "Needs a bath!",
@@ -107,7 +107,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "COAST", "FOREST", "VOLCANO", "RUINS", "SEND OUT", "CLAIM",
     "SPICY", "DRY", "SWEET", "BITTER", "SOUR",
     "NURSE CARE", "FREE", "QUICK", "MORE...", "TOP",
-    "FLOOR %u", "CHALLENGE", "STAGE %u/3", "CATCH BOSS", "CAST", "REEL NOW!" },
+    "FLOOR %u", "CHALLENGE", "STAGE %u/3", "CATCH BOSS", "CAST", "REEL NOW!", "COINS +%lu" },
   // ---------------- FR ----------------
   {
     "Il evolue!", "Miam miam!", "Il aime ca!", "Il a faim!", "Besoin d'un bain!",
@@ -156,7 +156,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "COTE", "FORET", "VOLCAN", "RUINES", "ENVOYER", "RECUPERER",
     "EPICE", "SEC", "SUCRE", "AMER", "ACIDE",
     "SOINS INFIRM.", "GRATUIT", "RAPIDE", "PLUS...", "HAUT",
-    "ETAGE %u", "DEFIER", "ETAPE %u/3", "CAPTURER BOSS", "LANCER", "TIRE!" },
+    "ETAGE %u", "DEFIER", "ETAPE %u/3", "CAPTURER BOSS", "LANCER", "TIRE!", "PIECES +%lu" },
   // ---------------- DE ----------------
   {
     "Entwickelt sich!", "Mampf mampf!", "Gefaellt ihm!", "Hat Hunger!", "Braucht ein Bad!",
@@ -205,7 +205,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "KUESTE", "WALD", "VULKAN", "RUINEN", "SENDEN", "ABHOLEN",
     "SCHARF", "TROCKEN", "SUESS", "BITTER", "SAUER",
     "PFLEGE", "GRATIS", "SCHNELL", "MEHR...", "OBEN",
-    "EBENE %u", "FORDERN", "STUFE %u/3", "BOSS FANGEN", "WERFEN", "ZIEHEN!" },
+    "EBENE %u", "FORDERN", "STUFE %u/3", "BOSS FANGEN", "WERFEN", "ZIEHEN!", "MUENZEN +%lu" },
   // ---------------- IT ----------------
   {
     "Si evolve!", "Gnam gnam!", "Gli piace!", "Ha fame!", "Vuole un bagno!",
@@ -254,7 +254,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "COSTA", "FORESTA", "VULCANO", "ROVINE", "INVIA", "RITIRA",
     "PICCANTE", "SECCO", "DOLCE", "AMARO", "ASPRO",
     "CURA EXTRA", "GRATIS", "RAPIDO", "ALTRO...", "SOPRA",
-    "PIANO %u", "SFIDA", "FASE %u/3", "CATTURA BOSS", "LANCIA", "TIRA ORA!" },
+    "PIANO %u", "SFIDA", "FASE %u/3", "CATTURA BOSS", "LANCIA", "TIRA ORA!", "MONETE +%lu" },
   // ---------------- PT ----------------
   {
     "Evoluindo!", "Nham nham!", "Ele gosta!", "Esta com fome!", "Precisa de banho!",
@@ -303,7 +303,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "COSTA", "FLORESTA", "VULCAO", "RUINAS", "ENVIAR", "RECOLHER",
     "PICANTE", "SECO", "DOCE", "AMARGO", "AZEDO",
     "CUIDADO EXTRA", "GRATIS", "RAPIDO", "MAIS...", "TOPO",
-    "ANDAR %u", "DESAFIAR", "FASE %u/3", "CAPTURAR CHEFE", "LANCAR", "PUXA JA!" },
+    "ANDAR %u", "DESAFIAR", "FASE %u/3", "CAPTURAR CHEFE", "LANCAR", "PUXA JA!", "MOEDAS +%lu" },
   // ---------------- NL ----------------
   {
     "Evolueert!", "Mmm lekker!", "Hij vindt het lekker!", "Hij heeft honger!", "Wil in bad!",
@@ -353,7 +353,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
     "KUST", "BOS", "VULKAAN", "RUINES", "STUREN", "OPHALEN",
     "PITTIG", "DROOG", "ZOET", "BITTER", "ZUUR",
     "ZUSTERZORG", "GRATIS", "SNEL", "MEER...", "BOVEN",
-    "ETAGE %u", "UITDAGEN", "FASE %u/3", "VANG BAAS", "UITGOOIEN", "HAAL OP!" },
+    "ETAGE %u", "UITDAGEN", "FASE %u/3", "VANG BAAS", "UITGOOIEN", "HAAL OP!", "MUNTEN +%lu" },
 };
 
 // Nombres de medalla en sus tres longitudes [idioma][medalla].
