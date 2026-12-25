@@ -4,6 +4,15 @@
 #include "Arduino.h"
 #include <vector>
 #include <algorithm>
+#include <string>
+
+#define TAMA_EMU_GFX 1
+
+struct EmuDrawnText {
+  std::string text;
+  int x, y, w, h;
+  uint16_t color;
+};
 
 #define RGB565_BLACK 0x0000
 #define RGB565_WHITE 0xFFFF
@@ -34,21 +43,73 @@ public:
   uint16_t textcolor = 0xFFFF;
   uint8_t textsize_x = 1, textsize_y = 1;
   volatile bool frameReady = false;
+  std::vector<EmuDrawnText> drawnTexts, pendingTexts;
 
   Arduino_Canvas(int16_t w, int16_t h, Arduino_CO5300 *p)
       : _w(w), _h(h), _panel(p), fb(w * h, 0) {}
 
   bool begin(uint32_t = 0) { return true; }
-  void flush() { frameReady = true; }
+  void flush() {
+    drawnTexts.swap(pendingTexts);
+    pendingTexts.clear();
+    frameReady = true;
+  }
   const uint16_t *buffer() const { return fb.data(); }
   uint16_t *getFramebuffer() { return fb.data(); }
+
+  void recordText(const char *s, size_t len, int x, int y, int w, int h, uint16_t col) {
+    if (!s || !len) return;
+    size_t a = 0, b = len;
+    while (a < b && s[a] == ' ') a++;
+    while (b > a && s[b - 1] == ' ') b--;
+    if (a == b) return;
+    pendingTexts.push_back({ std::string(s + a, b - a), x, y, w, h, col });
+  }
+
+  bool hasDrawnText(const char *needle) const {
+    if (!needle || !needle[0]) return false;
+    std::string joined;
+    for (const auto &t : drawnTexts) {
+      if (t.text.find(needle) != std::string::npos) return true;
+      if (!joined.empty()) joined.push_back(' ');
+      joined += t.text;
+    }
+    return joined.find(needle) != std::string::npos;
+  }
+
+  bool hasTextOverlap(std::string *detail = nullptr) const {
+    for (size_t i = 0; i < drawnTexts.size(); i++) {
+      const auto &a = drawnTexts[i];
+      for (size_t j = i + 1; j < drawnTexts.size(); j++) {
+        const auto &b = drawnTexts[j];
+        if (a.text == b.text && abs(a.x - b.x) <= 2 && abs(a.y - b.y) <= 2) continue;
+        bool ox = std::max(a.x, b.x) < std::min(a.x + a.w, b.x + b.w);
+        bool oy = std::max(a.y + 3, b.y + 3) < std::min(a.y + a.h - 3, b.y + b.h - 3);
+        if (ox && oy) {
+          if (detail) {
+            *detail = "text overlap: \"" + a.text + "\" (" +
+                      std::to_string(a.x) + "," + std::to_string(a.y) + "," +
+                      std::to_string(a.w) + "x" + std::to_string(a.h) + ") vs \"" +
+                      b.text + "\" (" +
+                      std::to_string(b.x) + "," + std::to_string(b.y) + "," +
+                      std::to_string(b.w) + "x" + std::to_string(b.h) + ")";
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   inline void px(int x, int y, uint16_t c) {
     if (x < 0 || y < 0 || x >= _w || y >= _h) return;
     fb[(size_t)y * _w + x] = c;
   }
 
-  void fillScreen(uint16_t c) { std::fill(fb.begin(), fb.end(), c); }
+  void fillScreen(uint16_t c) {
+    pendingTexts.clear();
+    std::fill(fb.begin(), fb.end(), c);
+  }
 
   void fillRect(int x, int y, int w, int h, uint16_t c) {
     if (w < 0) { x += w; w = -w; }

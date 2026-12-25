@@ -99,6 +99,7 @@ struct Collection {
   uint8_t stepClaim = 0;
   bool sound = true, stepEnabled = true;
   uint8_t volume = 7;
+  uint32_t coins = 0;
 };
 
 static Collection collection() {
@@ -122,6 +123,7 @@ static Collection collection() {
   result.stepDay = pet.stepDay;
   result.stepClaim = pet.stepClaim;
   result.stepEnabled = gStepCounterEnabled;
+  result.coins = gWorld.coins;
   return result;
 }
 
@@ -150,6 +152,7 @@ static void compareCollection(const Collection &expected, bool live) {
   require(actual.easy == expected.easy && actual.hard == expected.hard, "persisted badges differ");
   require(actual.dex == expected.dex && actual.shiny == expected.shiny, "existing Pokedex differs");
   require(actual.items == expected.items, "inventory rewards or spent ball differ after battle/reboot");
+  require(actual.coins == expected.coins, "persisted coins differ after battle/reboot");
   require(actual.sound == expected.sound && actual.volume == expected.volume, "audio settings differ after reboot");
   require(actual.tunes == expected.tunes && actual.stepCount == expected.stepCount &&
           actual.stepDay == expected.stepDay && actual.stepClaim == expected.stepClaim &&
@@ -269,6 +272,8 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     if (test.ending == Ending::Loss) click(233, EXPLORE_DIF_Y + EXPLORE_DIF_H / 2);
     click(EXPLORE_BTN_X + EXPLORE_BTN_W / 2, EXPLORE_BTN_Y + EXPLORE_BTN_H / 2);
   }
+  extern uint32_t btlWinCoins, btlMsgDropped;
+  btlMsgDropped = 0;
   const uint8_t wantSquad = test.gym ? 1
     : (uint8_t)(1 + party.count() > TRAINER_TEAM_MAX ? TRAINER_TEAM_MAX : 1 + party.count());
   require(battleOpen && btlPetIn && btlSquadN == wantSquad && btlWild == !test.gym,
@@ -323,17 +328,39 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     else
       require(!btlWon && btlYou.fainted(), "missing milestone: real battle loss rather than foe fleeing");
   }
+  std::string wantCoins;
+  std::vector<std::string> wantItems;
+  std::vector<bool> sawItems;
+  bool sawCoins = false;
   if (test.gym && test.ending == Ending::Victory) {
     extern ItemKey btlWinItem;
     require(pet.hasBadge(0, 0, test.hard) && btlTrainGain > 0, "gym badge or training was not awarded");
     require(btlWinItem != ITEM_NONE, "gym victory did not award an item drop");
+    require(btlWinCoins > 0, "gym victory did not award coins");
     preserved.items[btlWinItem]++;
+    preserved.coins += btlWinCoins;
     (test.hard ? preserved.hard : preserved.easy)[0] |= 1;
+    char buf[48];
+    snprintf(buf, sizeof(buf), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+    wantCoins = buf;
+    snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+    wantItems.push_back(buf);
   }
   if (!test.gym && btlWon) {
     require(wildDropN > 0, "wild victory/capture did not award its real drops");
-    for (uint8_t index = 0; index < wildDropN; index++) preserved.items[wildDrops[index]]++;
+    require(btlWinCoins > 0, "wild victory/capture did not award coins");
+    preserved.coins += btlWinCoins;
+    char buf[48];
+    snprintf(buf, sizeof(buf), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+    wantCoins = buf;
+    for (uint8_t index = 0; index < wildDropN; index++) {
+      preserved.items[wildDrops[index]]++;
+      snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemEntry(wildDrops[index]).name);
+      wantItems.push_back(buf);
+    }
   }
+  sawItems.assign(wantItems.size(), false);
+  require(btlMsgDropped == 0, "battle message queue overflowed and dropped narration");
   require(pet.saveHealthy() && !pet.savePending(), "battle result left saving broken or pending");
   if (battleOpen && btlWon && !test.early) waitMusic(MUS_VICTORY);
   size_t effectsBefore = audioRuntime.received;
@@ -344,6 +371,15 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
   }
   if (test.early) require(btlMsgCount > 0, "early dismissal did not encounter pending narration");
   for (unsigned tap = 0; tap < 40 && battleOpen; tap++) {
+    // Wait for the current battle/win frame to flush so the test inspects the
+    // exact rendered frame a player reads before tapping past it.
+    for (unsigned f = 0; f < 6 && !gfx->frameReady; f++) advance();
+    if (!gfx->frameReady) advance(100);
+    std::string overlap;
+    if (gfx->hasTextOverlap(&overlap)) require(false, overlap.c_str());
+    if (!wantCoins.empty() && gfx->hasDrawnText(wantCoins.c_str())) sawCoins = true;
+    for (size_t i = 0; i < wantItems.size(); i++)
+      if (gfx->hasDrawnText(wantItems[i].c_str())) sawItems[i] = true;
     bool finalTap = btlWinUntil || (btlOver && btlMsgCount == 1);
     bool interrupt = finalTap && btlWon && !test.early && audioEnabled() && strcmp(sound, "queued");
     if (interrupt) {
@@ -356,6 +392,11 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     } else click(233, 320);
   }
   require(!battleOpen && uiCurrentScreen() == SCR_MAIN, "result dismissal did not return to main");
+  if (btlWon) {
+    require(sawCoins, "battle victory did not visibly report coins gained on screen");
+    for (size_t i = 0; i < sawItems.size(); i++)
+      require(sawItems[i], "battle victory did not visibly report all item drops on screen");
+  }
   if (audioEnabled() && test.ending == Ending::Victory && !test.early && strcmp(sound, "queued"))
     require(activeStops > 0, "vacuous audio coverage: no active music note was interrupted by an exit handler");
   for (unsigned step = 0; step < 200 && !audioRuntime.idle(); step++) advance();

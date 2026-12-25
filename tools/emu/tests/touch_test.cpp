@@ -12,6 +12,9 @@
 #include "battle.h"
 #include "trainers.h"
 #include "inventory.h"
+#include "world.h"
+#include "i18n.h"
+#include "deadline.h"
 #include <chrono>
 #include <thread>
 #include <string>
@@ -749,5 +752,190 @@ int main(int argc, char **argv) {
   startTrainerBattle(0, false);
   if (btlYou.level != 14) { printf("FAIL: easy mode did not cap the level\n"); return 1; }
   printf("PASS: easy mode caps the level as well\n");
+  battleOpen = false;
+
+  // ---- drawn-text checks: renderWin() across all 7 languages & rematch -----
+  {
+    extern Arduino_Canvas *gfx;
+    extern bool btlNewBadge, btlPetIn;
+    extern uint8_t btlTrainGain, btlTrainWhich, btlMode, btlRematchIdx, raidStage;
+    extern uint64_t btlWinUntil, gameOverUntil;
+    extern uint8_t gameGain;
+    extern uint16_t gameScore;
+    extern bool gameNewHi, teamOpen;
+    extern ItemKey btlWinItem;
+    extern uint32_t btlWinCoins, btlMsgDropped;
+    extern char btlMsg[16][40];
+    extern char btlCustomName[20];
+    extern int8_t btlTrainer;
+    void renderWin();
+    void renderTeam();
+    void renderGame();
+    bool startTowerBattle();
+    bool startRaidBattle();
+    int uiSafeHalfWidthFor(int y0, int y1);
+
+    startTrainerBattle(2, true);
+    btlNewBadge = true;
+    btlWinUntil = deadlineIn(60000);
+    pet.badgesHard = 0x07;
+    btlTrainGain = 8;
+    btlTrainWhich = 2;
+    btlWinItem = IT_ULTRABALL;
+    btlWinCoins = 90;
+    for (int mode = 0; mode < 2; mode++) {
+      if (mode == 1) {
+        btlMode = 1; // BTL_REMATCH
+        btlTrainer = -1;
+        btlRematchIdx = 2;
+        snprintf(btlCustomName, sizeof(btlCustomName), "%s", "LT SURGE");
+        btlNewBadge = false;
+      }
+      for (int l = 0; l < LANG_COUNT; l++) {
+        setLang((Lang)l);
+        gfx->frameReady = false;
+        renderWin();
+        char wantItem[48], wantCoins[48];
+        snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+        snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+        if (!gfx->frameReady || !gfx->hasDrawnText(wantItem) || !gfx->hasDrawnText(wantCoins)) {
+          printf("FAIL: renderWin() mode=%d lang=%d missing item or coins text\n", mode, l);
+          return 1;
+        }
+        std::string overlap;
+        if (gfx->hasTextOverlap(&overlap)) {
+          printf("FAIL: renderWin() mode=%d lang=%d %s\n", mode, l, overlap.c_str());
+          return 1;
+        }
+        for (const auto &t : gfx->drawnTexts) {
+          int half = uiSafeHalfWidthFor(t.y, t.y + t.h);
+          if (t.x < 233 - half - 4 || t.x + t.w > 233 + half + 4) {
+            printf("FAIL: renderWin() mode=%d lang=%d \"%s\" clipped (%d..%d vs %d..%d)\n",
+                   mode, l, t.text.c_str(), t.x, t.x + t.w, 233 - half, 233 + half);
+            return 1;
+          }
+        }
+      }
+    }
+    setLang(LANG_EN);
+    btlWinUntil = 0;
+    btlMode = 0;
+    battleOpen = false;
+    printf("PASS: renderWin() shows both item and coins with no overlap/clip in all 7 languages (gym & rematch)\n");
+
+    // ---- Tower milestone (TOWER_REWARD_EVERY) queues both item drop and coins
+    gWorld.towerStreak = TOWER_REWARD_EVERY - 1;
+    btlMsgDropped = 0;
+    if (!startTowerBattle()) { printf("FAIL: startTowerBattle() failed\n"); return 1; }
+    btlFoe.hp = 1;
+    btlYou.level = 100;
+    btlYou.base[SI_ATK] = 300;
+    btlYou.base[SI_SPA] = 300;
+    btlYou.base[SI_SPE] = 300;
+    btlMenu = 1;
+    for (int t = 0; t < 40 && !btlOver; t++) {
+      if (btlMsgCount) { click(233, 320); continue; }
+      if (btlMenu == 0) { click(BTL_CELL_X(0) + 40, BTL_CELL_Y(0) + 20); continue; }
+      btlFoe.hp = 1;
+      int slot = 0;
+      for (int i = 0; i < MOVE_SLOTS; i++)
+        if (btlYou.moves[i] && MOVE_TBL[btlYou.moves[i]].power > 0) { slot = i; break; }
+      click(BTL_CELL_X(slot) + 40, BTL_CELL_Y(slot) + 20);
+    }
+    if (!btlWon || btlWinItem == ITEM_NONE || !btlWinCoins || btlMsgDropped != 0) {
+      printf("FAIL: tower milestone win state wrong (won=%d item=%d coins=%u dropped=%u)\n",
+             (int)btlWon, (int)btlWinItem, (unsigned)btlWinCoins, (unsigned)btlMsgDropped);
+      return 1;
+    }
+    {
+      char wantItem[48], wantCoins[48];
+      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+      snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+      bool sawItem = false, sawCoins = false;
+      for (uint8_t i = 0; i < btlMsgCount; i++) {
+        if (!strcmp(btlMsg[i], wantItem)) sawItem = true;
+        if (!strcmp(btlMsg[i], wantCoins)) sawCoins = true;
+      }
+      if (!sawItem || !sawCoins) {
+        printf("FAIL: tower milestone did not queue both item (%d) and coins (%d)\n",
+               (int)sawItem, (int)sawCoins);
+        return 1;
+      }
+    }
+    battleOpen = false; btlMode = 0; btlMsgCount = 0;
+    printf("PASS: Tower milestone queues both item drop and coins with 0 dropped messages\n");
+
+    // ---- Den Raid stage-3 clear queues both item drop and coins ------------
+    extern uint16_t raidHp[TOWER_TEAM_SIZE];
+    raidStage = 2;
+    for (int i = 0; i < TOWER_TEAM_SIZE; i++) raidHp[i] = 200;
+    btlMsgDropped = 0;
+    if (!startRaidBattle()) { printf("FAIL: startRaidBattle() failed\n"); return 1; }
+    btlFoe.hp = 1;
+    btlYou.level = 100;
+    btlYou.base[SI_ATK] = 300;
+    btlYou.base[SI_SPA] = 300;
+    btlYou.base[SI_SPE] = 300;
+    btlMenu = 1;
+    for (int t = 0; t < 40 && !btlOver; t++) {
+      if (btlMsgCount) { click(233, 320); continue; }
+      if (btlMenu == 0) { click(BTL_CELL_X(0) + 40, BTL_CELL_Y(0) + 20); continue; }
+      btlFoe.hp = 1;
+      int slot = 0;
+      for (int i = 0; i < MOVE_SLOTS; i++)
+        if (btlYou.moves[i] && MOVE_TBL[btlYou.moves[i]].power > 0) { slot = i; break; }
+      click(BTL_CELL_X(slot) + 40, BTL_CELL_Y(slot) + 20);
+    }
+    if (!btlWon || btlWinItem == ITEM_NONE || !btlWinCoins || btlMsgDropped != 0) {
+      printf("FAIL: raid clear win state wrong (won=%d item=%d coins=%u dropped=%u)\n",
+             (int)btlWon, (int)btlWinItem, (unsigned)btlWinCoins, (unsigned)btlMsgDropped);
+      return 1;
+    }
+    {
+      char wantItem[48], wantCoins[48];
+      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+      snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
+      bool sawItem = false, sawCoins = false;
+      for (uint8_t i = 0; i < btlMsgCount; i++) {
+        if (!strcmp(btlMsg[i], wantItem)) sawItem = true;
+        if (!strcmp(btlMsg[i], wantCoins)) sawCoins = true;
+      }
+      if (!sawItem || !sawCoins) {
+        printf("FAIL: raid clear did not queue both item (%d) and coins (%d)\n",
+               (int)sawItem, (int)sawCoins);
+        return 1;
+      }
+    }
+    battleOpen = false; btlMode = 0; btlMsgCount = 0; raidStage = 0;
+    printf("PASS: Den Raid clear queues both item drop and coins with 0 dropped messages\n");
+
+    // ---- Ball (DEF) game result visibly draws DEF +X -----------------------
+    startGame();
+    gameScore = 12;
+    gameGain = 4;
+    gameNewHi = true;
+    gameOverUntil = deadlineIn(5000);
+    renderGame();
+    char wantDef[32];
+    snprintf(wantDef, sizeof(wantDef), T(S_WIN_TRAIN_FMT), T(S_STAT_DEF), gameGain);
+    if (!gfx->hasDrawnText(wantDef)) {
+      printf("FAIL: ball game result did not draw \"%s\"\n", wantDef);
+      return 1;
+    }
+    gameOverUntil = 0;
+    gameOpen = false;
+    printf("PASS: ball game result visibly draws \"%s\"\n", wantDef);
+
+    // ---- TEAM hub shows real party count /6, never 7/7 ---------------------
+    teamOpen = true;
+    renderTeam();
+    if (!gfx->hasDrawnText(T(S_PARTY)) || !gfx->hasDrawnText("/ 6") ||
+        gfx->hasDrawnText("7/7") || gfx->hasDrawnText("7 / 7")) {
+      printf("FAIL: TEAM hub party readout wrong\n");
+      return 1;
+    }
+    teamOpen = false;
+    printf("PASS: TEAM hub visibly draws party count / 6 (not 7/7)\n");
+  }
   return 0;
 }
