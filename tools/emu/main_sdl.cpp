@@ -26,28 +26,75 @@ FakeESP ESP;
 FakeWire Wire;
 volatile int g_touchX = 0, g_touchY = 0;
 volatile bool g_touchDown = false;
+static std::string g_savePath = "tamapoke.nvs";
+
+void emuAdvanceMs(uint32_t ms);
+void emuSetClockPaused(bool paused);
+void emuSetSdRoot(const char *root);
+void emuSetSdMountable(bool ok);
 
 // millis() lives in clock.cpp so the headless tests share it
-void FakeESP::restart() { Serial.println("emu: ESP.restart() -> exiting"); exit(0); }
+void FakeESP::restart() {
+  emuRunShutdownHandlers();
+  nvsSave(g_savePath.c_str());
+  Serial.println("emu: ESP.restart() -> exiting");
+  fflush(stdout);
+  exit(0);
+}
 
-// --- stdin-backed serial ---
-static std::deque<std::string> g_lines;
-static std::string g_partial;
+// --- binary-safe stdin-backed serial ---
+static std::deque<uint8_t> g_rxBytes;
+static bool g_stdinEof = false;
+
 static void pumpStdin() {
+  if (g_stdinEof) return;
   fd_set fds;
   FD_ZERO(&fds);
   FD_SET(0, &fds);
   struct timeval tv = { 0, 0 };
   while (select(1, &fds, nullptr, nullptr, &tv) > 0) {
-    char buf[512];
+    uint8_t buf[4096];
     ssize_t n = read(0, buf, sizeof(buf));
-    if (n <= 0) break;
-    for (ssize_t i = 0; i < n; i++) {
-      if (buf[i] == '\n') { g_lines.push_back(g_partial); g_partial.clear(); }
-      else g_partial += buf[i];
-    }
+    if (n <= 0) { g_stdinEof = true; break; }
+    for (ssize_t i = 0; i < n; i++) g_rxBytes.push_back(buf[i]);
     FD_ZERO(&fds); FD_SET(0, &fds); tv = { 0, 0 };
   }
+}
+
+static size_t emuReadSerialBytes(uint8_t *dst, size_t want, unsigned long timeoutMs) {
+  size_t got = 0;
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  while (got < want) {
+    while (got < want && !g_rxBytes.empty()) {
+      dst[got++] = g_rxBytes.front();
+      g_rxBytes.pop_front();
+    }
+    if (got >= want || g_stdinEof) break;
+    auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) break;
+    auto remUs = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now).count();
+    if (remUs <= 0) break;
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(0, &fds);
+    struct timeval tv;
+    tv.tv_sec = (long)(remUs / 1000000);
+    tv.tv_usec = (long)(remUs % 1000000);
+    int r = select(1, &fds, nullptr, nullptr, &tv);
+    if (r < 0) {
+      if (errno == EINTR) continue;
+      break;
+    }
+    if (r == 0) break;
+    uint8_t buf[4096];
+    size_t ask = want - got;
+    if (ask > sizeof(buf)) ask = sizeof(buf);
+    ssize_t n = read(0, buf, ask);
+    if (n <= 0) { g_stdinEof = true; break; }
+    memcpy(dst + got, buf, (size_t)n);
+    got += (size_t)n;
+  }
+  return got;
 }
 // --- simulating a crash ---
 //
@@ -92,21 +139,48 @@ static void crashRestore() {
   remove(g_crashFile.c_str());
 }
 
-int FakeSerial::available() {
-  // intercept the emulator-only commands before the firmware ever sees them
-  while (!g_lines.empty()) {
-    const std::string &l = g_lines.front();
-    if (l == "PANIC") { g_lines.pop_front(); crashArmAndReexec(ESP_RST_PANIC); }
-    else if (l == "WDT") { g_lines.pop_front(); crashArmAndReexec(ESP_RST_TASK_WDT); }
-    else break;
+static std::string peekLine(size_t *lineEndOut) {
+  auto it = std::find(g_rxBytes.begin(), g_rxBytes.end(), (uint8_t)'\n');
+  if (it == g_rxBytes.end()) return "";
+  size_t len = (size_t)(it - g_rxBytes.begin());
+  if (lineEndOut) *lineEndOut = len;
+  std::string s;
+  s.reserve(len);
+  for (size_t i = 0; i < len; i++) {
+    char c = (char)g_rxBytes[i];
+    if (c != '\r') s.push_back(c);
   }
-  return g_lines.empty() ? 0 : 1;
-}
-String FakeSerial::readStringUntil(char) {
-  if (g_lines.empty()) return String("");
-  String s(g_lines.front());
-  g_lines.pop_front();
   return s;
+}
+
+int FakeSerial::available() {
+  pumpStdin();
+  // intercept the emulator-only commands before the firmware ever sees them
+  for (;;) {
+    size_t nl = 0;
+    auto it = std::find(g_rxBytes.begin(), g_rxBytes.end(), (uint8_t)'\n');
+    if (it == g_rxBytes.end()) break;
+    std::string l = peekLine(&nl);
+    if (l == "PANIC") {
+      for (size_t i = 0; i <= nl; i++) g_rxBytes.pop_front();
+      crashArmAndReexec(ESP_RST_PANIC);
+    } else if (l == "WDT") {
+      for (size_t i = 0; i <= nl; i++) g_rxBytes.pop_front();
+      crashArmAndReexec(ESP_RST_TASK_WDT);
+    } else break;
+  }
+  if (std::find(g_rxBytes.begin(), g_rxBytes.end(), (uint8_t)'\n') != g_rxBytes.end()) return 1;
+  return (g_stdinEof && !g_rxBytes.empty()) ? 1 : 0;
+}
+String FakeSerial::readStringUntil(char term) {
+  std::string s;
+  while (!g_rxBytes.empty()) {
+    uint8_t b = g_rxBytes.front();
+    g_rxBytes.pop_front();
+    if ((char)b == term) break;
+    s.push_back((char)b);
+  }
+  return String(s);
 }
 
 // the sketch
@@ -180,8 +254,9 @@ static void writePPM(const char *path) {
 }
 
 static int shotMode(const char *screen, const char *out, int lvl, int iv, int dex) {
+  emuSetClockPaused(true);
   setup();
-  for (int i = 0; i < 4; i++) loop();          // let the sketch settle
+  for (int i = 0; i < 4; i++) { emuAdvanceMs(25); loop(); }          // let the sketch settle
   bool firstBoot = !strcmp(screen, "starter") || !strcmp(screen, "starterj") ||
                    !strcmp(screen, "region");
   if (pet.awaitingStarter() && !firstBoot) pet.chooseStarter(4);
@@ -208,13 +283,10 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   // second one gets there the way a player does: by tapping a region.
   if (!strcmp(screen, "starter")) onTap(233, 108 + 30);        // KANTO
   if (!strcmp(screen, "starterj")) onTap(233, 108 + 72 + 30);  // JOHTO
-  for (int i = 0; i < 2; i++) loop();          // pick up the sprite for the new species
+  for (int i = 0; i < 2; i++) { emuAdvanceMs(25); loop(); }          // pick up the sprite for the new species
   if (!strcmp(screen, "main") || !strncmp(screen, "eat", 3) || !strcmp(screen, "dance") ||
       !strcmp(screen, "steps") || !strcmp(screen, "stepsoff")) {   // let the hatch/level medal toast expire
-    emuSetTimeScale(5000);
-    uint32_t t0 = millis();
-    while (millis() - t0 < 4500) {}
-    emuSetTimeScale(1);
+    emuAdvanceMs(4500);
   }
   cardOpen = galleryOpen = clockOpen = kbOpen = false;
   menuOpen = partyOpen = partyPick = trainOpen = movePickOpen = false;
@@ -300,7 +372,7 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   else if (!strncmp(screen, "eat", 3) && screen[3] >= '0' && screen[3] <= '3') {   // eatN_MS: item N, MS in
     onTap(92, 352);                               // open the picker...
     onTap(101 + (screen[3] - '0') * 66 + 30, 268); // ...and pick the item (FEED_MENU_Y=236..300)
-    usleep((screen[4] == '_' ? atoi(screen + 5) : 0) * 1000);
+    emuAdvanceMs((uint32_t)(screen[4] == '_' ? atoi(screen + 5) : 0));
   }
   else if (!strcmp(screen, "explore")) exploreOpen = true;
   else if (!strcmp(screen, "gyms")) { gymOpen = true; }
@@ -523,6 +595,9 @@ int main(int argc, char **argv) {
   const char *save = "tamapoke.nvs";
   const char *shot = nullptr, *shotOut = "shot.ppm";
   const char *wav = nullptr, *demo = nullptr;
+  const char *sdDir = nullptr;
+  bool sdUnmounted = false;
+  bool headless = false;
   int shotLvl = 0, shotIv = -1, shotDex = 6;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
@@ -537,8 +612,15 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--dex") && i + 1 < argc) shotDex = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--biome") && i + 1 < argc) { extern int8_t gBiomeOverride; gBiomeOverride = (int8_t)atoi(argv[++i]); }
     else if (!strcmp(argv[i], "--sprites") && i + 1 < argc) emuSetSpriteDir(argv[++i]);
+    else if (!strcmp(argv[i], "--sd-dir") && i + 1 < argc) sdDir = argv[++i];
+    else if (!strcmp(argv[i], "--sd-unmounted")) sdUnmounted = true;
+    else if (!strcmp(argv[i], "--headless")) headless = true;
     else if (!strcmp(argv[i], "--wipe")) { remove(save); }
   }
+  g_savePath = save;
+  Serial.onReadBytes = emuReadSerialBytes;
+  if (sdDir) emuSetSdRoot(sdDir);
+  if (sdUnmounted) emuSetSdMountable(false);
   // This is the emulator, so the emulator-only console commands are available.
   // Set HERE and nowhere else -- the firmware compiles them and leaves the flag
   // false, which is what keeps both builds compiling the same sources.
@@ -549,6 +631,18 @@ int main(int argc, char **argv) {
   g_crashFile = std::string(save) + ".crash";
   crashRestore();     // a simulated panic left its breadcrumb here
   nvsLoad(save);
+
+  if (headless) {
+    setup();
+    while (!g_stdinEof || !g_rxBytes.empty()) {
+      pumpStdin();
+      loop();
+      emuAdvanceMs(5);
+      usleep(1000);
+    }
+    nvsSave(save);
+    return 0;
+  }
 
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
   SDL_Window *win = SDL_CreateWindow("TamaPoke (emulator)", SDL_WINDOWPOS_CENTERED,

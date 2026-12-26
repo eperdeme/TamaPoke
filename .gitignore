@@ -51,3 +51,4 @@ tamapoke.nvs
 tamapoke.nvs.*
 tools/_*.svg
 backups/
+tools/web_e2e/node_modules/

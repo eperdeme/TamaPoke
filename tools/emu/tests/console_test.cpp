@@ -29,9 +29,10 @@ String FakeSerial::readStringUntil(char){
   return String(gIn[gAt++].c_str());
 }
 static bool gRestarted = false;
-void FakeESP::restart(){ gRestarted = true; }   // not exit(): the test continues
+void FakeESP::restart(){ emuRunShutdownHandlers(); gRestarted = true; }   // not exit(): the test continues
 
 void setup(); void render(); void handleSerial();
+extern bool saveInhibited;
 // The emulator-only command gate. Set by main_sdl.cpp on a real emulator run;
 // this test drives BOTH states, because the off state is the one that protects a
 // board and is therefore the one worth proving.
@@ -143,11 +144,13 @@ int main(){
   ck(strcmp(gone.trainerName,"ASH") != 0, "the wipe really took the save");
 
   gRestarted = false;
+  saveInhibited = false;
   std::string res = runConsole(back);
     ck(res.find("IMPORT MORE") != std::string::npos,
       "each import chunk acknowledges browser flow control");
   ck(res.find("IMPORT OK") != std::string::npos, "pasting the block back is accepted");
   ck(gRestarted, "and it reboots, as a restore has to");
+  saveInhibited = false;
 
   Pet p2; Party q2;
   p2.begin(); q2.begin();
@@ -166,6 +169,26 @@ int main(){
      "and the party");
   ck(q2.box[BOX_SLOTS-1].dex == 1025 && q2.box[BOX_SLOTS-1].level == 88,
      "and the highest collection slot survives the real serial round trip");
+
+  // --- dirty RAM must NOT overwrite a freshly imported backup via shutdown handler
+  {
+    pet.speciesId = 129;
+    snprintf(pet.nick, sizeof(pet.nick), "%s", "STALE");
+    pet.ageMinutes = 99UL * MINUTES_PER_LEVEL;
+    pet.addSteps(25);  // marks pendingSave = true through public API
+    ck(pet.savePending(), "dirty-RAM fixture actually has a pending save");
+    saveInhibited = false;
+    gRestarted = false;
+    std::string rDirty = runConsole(back);
+    ck(rDirty.find("IMPORT OK") != std::string::npos && gRestarted,
+       "dirty-RAM IMPORT accepts backup and triggers restart");
+    saveInhibited = false;
+    Pet pDirty;
+    pDirty.begin();
+    ck(pDirty.speciesId == 59 && strcmp(pDirty.nick, "STALE") != 0 &&
+       pDirty.ageMinutes == 61UL * MINUTES_PER_LEVEL,
+       "shutdown handler does not overwrite freshly imported backup with stale RAM");
+  }
 
   // --- a mistyped paste must not be applied
   {
