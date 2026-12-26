@@ -4,6 +4,8 @@
 #include "Arduino_GFX_Library.h"
 #include "Preferences.h"
 #include "pet.h"
+#include "world.h"
+#include "inventory.h"
 #include <cstdio>
 
 uint32_t g_seed = 0xE7A0;
@@ -17,7 +19,16 @@ int FakeSerial::available() { return 0; }
 String FakeSerial::readStringUntil(char) { return String(""); }
 
 void setup();
+void render();
 void onTap(int16_t x, int16_t y);
+void emuSetClockPaused(bool paused);
+uint8_t expedBiome(uint8_t place);
+uint8_t sceneBiome();
+uint8_t uiCurrentScreen();
+extern const char *const SCREEN_NAME[];
+extern Arduino_Canvas *gfx;
+extern int8_t gBiomeOverride;
+extern Inventory bag;
 bool startWildBattle(uint8_t region, bool hard);
 int8_t exploreRegionHit(int16_t x, int16_t y);
 int uiTapFinger();
@@ -35,6 +46,7 @@ extern uint8_t rpickPage;
 #define RP_FOR_DEX  1
 extern Pet pet;
 extern bool exploreOpen;
+extern bool battleOpen;
 extern uint8_t exploreRegion;
 extern int16_t wildDex;
 
@@ -42,6 +54,22 @@ static int bad = 0;
 static void ck(bool ok, const char *what) {
   printf("%s  %s\n", ok ? "PASS" : "FAIL", what);
   if (!ok) bad++;
+}
+
+static uint32_t hashBackdrop() {
+  const uint16_t *fb = gfx->buffer();
+  uint32_t h = 2166136261u;
+  for (int y = 250; y <= 308; y++) {
+    for (int x = 20; x <= 100; x++) {
+      h ^= fb[(size_t)y * 466 + x];
+      h *= 16777619u;
+    }
+    for (int x = 366; x <= 446; x++) {
+      h ^= fb[(size_t)y * 466 + x];
+      h *= 16777619u;
+    }
+  }
+  return h;
 }
 
 static bool measureRegionControl(int8_t direction, int16_t &left, int16_t &top,
@@ -143,6 +171,76 @@ int main() {
     gRegionArt = 0xFFFF;
     ck(regionPickTap((int16_t)rx, (int16_t)uiRegionRowCenterY(1), RP_FOR_GYMS) == 1,
        "and putting the packs back makes them selectable again");
+  }
+
+  // ---- Expedition destination temporarily replaces the companion's habitat backdrop (#48)
+  {
+    emuSetClockPaused(true);
+    worldReset();
+    gBiomeOverride = -1;
+    exploreOpen = false;
+    battleOpen = false;
+    pet.dbgHatchAs(6, false);      // Charizard: normal habitat is Volcano (expedBiome(2))
+    while (pet.hasLearnOffer()) pet.declineLearn();
+    pet.sleeping = false;
+    pet.ceremony = CER_NONE;
+    pet.lastSeenEpoch = 1767272400UL;
+
+    gfx->frameReady = false;
+    render();
+    const uint8_t homeBiome = sceneBiome();
+    const uint32_t homeHash = hashBackdrop();
+    printf("      screen=%s hour=%d homeBiome=%u homeHash=%08x\n",
+           SCREEN_NAME[uiCurrentScreen()], (int)((pet.lastSeenEpoch / 3600) % 24),
+           homeBiome, homeHash);
+    ck(!strcmp(SCREEN_NAME[uiCurrentScreen()], "main"),
+       "expedition backdrop test renders SCR_MAIN");
+    ck(gfx->frameReady && homeBiome == expedBiome(2),
+       "awake Charizard renders on its normal Volcano habitat when idle");
+
+    for (uint8_t place = 0; place < EXPED_PLACES; place++) {
+      ck(worldExpedStart(pet, place, 0, pet.lastSeenEpoch, millis()),
+         "expedition starts for destination");
+      ck(sceneBiome() == expedBiome(place),
+         "active expedition switches sceneBiome() to destination biome");
+      gfx->frameReady = false;
+      render();
+      ck(gfx->frameReady, "SCR_MAIN flushes during active expedition");
+      if (place != 2) {
+        ck(hashBackdrop() != homeHash,
+           "SCR_MAIN backdrop pixels change while expedition is active");
+      }
+
+      // Timer reaches zero without claiming yet: revert immediately to home habitat
+      pet.lastSeenEpoch += worldExpedDurationSec(0);
+      ck(worldExpedActive() && worldExpedReady(pet.lastSeenEpoch, millis()),
+         "expedition becomes ready at end epoch");
+      ck(sceneBiome() == homeBiome,
+         "ready expedition reverts sceneBiome() to normal habitat before claim");
+      gfx->frameReady = false;
+      render();
+      ck(gfx->frameReady && hashBackdrop() == homeHash,
+         "ready expedition restores normal habitat pixels on SCR_MAIN");
+
+      ItemKey drops[4] = {};
+      uint8_t dropN = 0;
+      uint32_t coins = 0;
+      ck(worldExpedClaim(pet, bag, pet.lastSeenEpoch, millis(), drops, &dropN, &coins),
+         "ready expedition claims cleanly");
+      ck(!worldExpedActive() && sceneBiome() == homeBiome,
+         "claimed expedition stays on normal habitat");
+    }
+
+    // Debug override and egg guards stay intact
+    ck(worldExpedStart(pet, 0, 0, pet.lastSeenEpoch, millis()),
+       "Coast expedition starts for override/egg checks");
+    gBiomeOverride = 5;
+    ck(sceneBiome() == 5, "debug BIOME override takes priority over active expedition");
+    gBiomeOverride = -1;
+    ck(sceneBiome() == expedBiome(0), "clearing override restores active expedition biome");
+    pet.newEgg();
+    ck(pet.isEgg() && sceneBiome() == 0, "egg stays on Meadow even if expedActive is set");
+    worldReset();
   }
 
   printf("%s\n", bad ? "FAILURES" : "all good");
