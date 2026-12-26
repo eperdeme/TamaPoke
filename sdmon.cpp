@@ -163,6 +163,12 @@ void sdScanRegionArt(bool verbose) {
 }
 
 bool sdBegin(bool formatIfUnreadable) {
+#ifdef TAMA_ESP_EMU_BOARD
+  (void)formatIfUnreadable;
+  sdReady = false;
+  Serial.println("SD: esp-emu virtual no-card mode");
+  return false;
+#endif
   SD_MMC.setPins(SDMMC_CLK, SDMMC_CMD, SDMMC_DATA);
   sdReady = SD_MMC.begin("/sdcard", true /* modo 1-bit */, formatIfUnreadable);
   if (sdReady) {

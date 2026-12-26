@@ -1,6 +1,6 @@
 import {
   verifyBackup, describeBackup, sendBackup, saveSummary, backupFileName,
-} from './savefile.js?v=32f23b9e12500bd2';
+} from './savefile.js?v=54fc361635b9fc7d';
 import {
   parsePak, verifyPak, packIsCurrent, probeSum, installFile,
   parseCryPak, validateCryBlob, normalizeCryFileName,
@@ -1464,7 +1464,11 @@ byId('connect').addEventListener('click', async () => {
   try {
     await attach(await navigator.serial.requestPort());
     log('Board connected. Asking who it is...');
-    await inspectBoard();
+    const ok = await inspectBoard();
+    if (ok && failedRegions.length) {
+      setStatus('pack', 'info', 'Board reconnected. Press Retry to finish the interrupted pack install.',
+        { label: 'Retry', run: retryInstall });
+    }
   } catch (error) {
     if (error.name === 'NotFoundError') log('No board was chosen.');
     else report('pack', 'Could not connect', error);

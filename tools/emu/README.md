@@ -102,11 +102,40 @@ node tools/emu/tests/backends.mjs
 node tools/emu/tests/mutations.mjs
 ```
 
-The default is native-first: **29 suites run as ESP32-S3 firmware in
-esp-emulator, and 20 host-only suites use the desktop harness**. `backends.json`
-is the complete assignment and records why every host-only suite needs that
-backend. `backends.mjs` checks it against the actual test files: an unclassified,
-stale or duplicate assignment fails, rather than silently choosing a stub.
+The default is native-first: **33 suites run as ESP32-S3 firmware in
+esp-emulator, and 34 host-only suites use the desktop harness** (67 C++ suites
+total). `backends.json` is the complete assignment and records why every
+host-only suite needs that backend. `backends.mjs` checks it against the actual
+test files: an unclassified, stale or duplicate assignment fails, rather than
+silently choosing a stub.
+
+Additional interactive & end-to-end gates:
+
+- `tools/web_e2e/run_e2e.mjs` — Playwright headless Chromium talking over a Web
+  Serial bridge to a live headless `tamapoke-emu` compiling the **real
+  `sdmon.cpp`** (offline fallback, downgrade gate, save backup/vault, mid-PUT
+  disconnect + `SUM` Retry resume, custom cry validation, save restore +
+  auto-reconnect, and `SD MOUNT FORMAT`).
+- `native.mjs --whole-board` — compiles the full `TamaPoke.ino` sketch under
+  `-DTAMA_ESP_EMU_BOARD` on the **production 8 KiB `loopTask` stack**, runs a
+  3-boot interactive `esp-emu` session (starter -> Brock gym battle -> Core 0
+  `audioTask` -> `EXPORT` -> `WIPE` -> `IMPORT` -> cold reboot), and enforces
+  `loop_hwm >= 1024` and intact `tpstate` canary.
+- `lan_e2e_test` — two `fork()`ed firmware processes fighting over Unix datagram
+  sockets through an adversarial router (15% drops, 5% dupes, jitter, foreign-MAC
+  spoofing), verifying battle + guest switch + KO replacement + rematch,
+  host-vs-host tie-break, and mid-battle disconnect.
+- `chaos_test` — always compiled with `-fsanitize=address,undefined`; drives
+  isolated `fork()`ed seeds of random taps, gestures, swipes, rim turns, all 7
+  languages, clock/millis wraps, serial commands, and NVS power-cuts, enforcing
+  flush, zero text overlap, and bounded `<= 12` BACK escape invariants. Set
+  `TAMA_SANITIZE=1` to enable ASan/UBSan across all host suites.
+- `visual_test` — sweeps all 7 languages across 44 screens/sub-pages asserting
+  flush, zero text overlap, and round-bezel chord bounds.
+- `tools/check_screens.py` — enforces 3-way sync (`make_screens.sh`,
+  `main_sdl.cpp`, `README.md`), run-to-run determinism, dimmed bezel masking,
+  and pixel parity against `docs/screens/*.png`, writing `1398×466` diff PNGs
+  on mismatch (`--self-test` verifies the diff detector).
 The emulator is found through `TAMA_ESP_EMULATOR` or `PATH`. A missing native
 emulator is a failure, never an automatic host fallback. `TAMA_TEST_BACKEND=host`
 is an explicit local debugging override; CI requires native-first mode.

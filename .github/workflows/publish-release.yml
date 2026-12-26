@@ -17,7 +17,7 @@ jobs:
     needs: firmware-tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Full history and the main ref: check_release.py refuses a tag that is
           # not reachable from origin/main, and the default shallow checkout of a

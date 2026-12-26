@@ -102,6 +102,9 @@ if (process.env.TAMA_EXPANDED_SAVE_FIXTURE) {
     + newest.getUint16(newestDims, true) * (newest.getUint16(newestDims + 2, true) + 1199);
   ck(newest && newest.getInt16(last, true) === 1025 && newest.getUint16(last + 2, true) === 88,
      'the real authoritative collection contains the correct dex and level in slot 1199');
+  const expDesc = describeBackup(expanded.blob);
+  ck(expDesc.trainer === 'ASH' && expDesc.dex === 59 && expDesc.ageMinutes === 61 * 60,
+     'describeBackup reads trainer, species and age from modern TKP1/TKY1 v3 checkpoints');
 }
 
 // Historical transfers and future-stride snapshots, independently of the small

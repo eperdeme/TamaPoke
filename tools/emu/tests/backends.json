@@ -14,6 +14,7 @@
     "audio_test": "Resumable audio task with host queue and I2S doubles; board codec not modeled",
     "box_test": "Injected partial/refused NVS writes for atomic party/box tests",
     "capture_test": "1000 real wild capture UI/loop placements with semantic record checks and fork/exec cold reboots",
+    "chaos_test": "ASan/UBSan seeded stateful multi-screen gesture, clock-wrap and NVS power-loss fuzzer",
     "console_test": "Synthetic serial input and restart interception in the real sketch",
     "dim_test": "Synthetic touch I2C latency, boot darkness and panel brightness state in the real sketch",
     "explore_test": "Real Explore UI with synthetic touch, sprites and framebuffer",
@@ -24,6 +25,7 @@
     "jukebox_test": "Real jukebox UI, unlock rules, listening joy and plyA/plyB persistence",
     "joy_test": "Real minigame UI with synthetic touch and clock control",
     "lan_test": "Real LAN UI with injected peer transport and synthetic touch",
+    "lan_e2e_test": "Two-process peer-to-peer LAN battle UI, rematch, tie-break and lossy radio router",
     "music_test": "Generated Game Boy tracks in music.h: loop points, channel sync and tempo",
     "pmu_test": "Real rtcbat.cpp against XPowersLib/SensorLib I2C fault-injection doubles",
     "powerloss_test": "Write-count failure injection and direct checkpoint corruption",
@@ -37,6 +39,7 @@
     "touch_test": "Synthetic touch IRQ, framebuffer and NVS handle-failure regression",
     "transfer_test": "Host transfer-mode, sprites and deterministic loop clock controls",
     "view_test": "Synthetic real-screen rendering, touch and framebuffer inspection",
+    "visual_test": "7-language multi-screen text-overlap and round-bezel chord sweep",
     "wrap_test": "Drives the test's own millis() across the 32-bit wrap",
     "workflow_test": "Integrated real sketch/audio with host task scheduling, gestures and fork/exec reboot"
   }

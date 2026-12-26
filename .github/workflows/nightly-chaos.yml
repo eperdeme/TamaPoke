@@ -1,0 +1,51 @@
+name: Nightly ASan/UBSan chaos fuzz
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chaos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-${{ runner.os }}-esp32-3.3.11-gfx-1.6.7-sensor-0.4.1-xpowers-0.3.3
+      - name: Install host dependencies
+        run: sudo -n apt-get update && sudo -n apt-get install -y libsdl2-dev
+      - name: Install pinned firmware dependencies
+        run: |
+          node tools/emu/tests/bounded.mjs 180 -- arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          node tools/emu/tests/bounded.mjs 600 -- arduino-cli core install esp32:esp32@3.3.11 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          node tools/emu/tests/bounded.mjs 300 -- arduino-cli lib install "GFX Library for Arduino@1.6.7" "SensorLib@0.4.1" "XPowersLib@0.3.3"
+      - name: Restore committed sprite assets
+        run: node tools/emu/tests/bounded.mjs 120 -- python3 tools/unpack_bundle.py
+      - name: Run ASan/UBSan chaos monkey fuzz suite
+        env:
+          TAMA_TEST_BACKEND: "host"
+          TAMA_SANITIZE: "1"
+          TAMA_CHAOS_SEEDS: "120"
+          TAMA_CHAOS_STEPS: "800"
+          TAMA_CHAOS_TIMEOUT: "1600"
+          TAMA_TEST_LOG_DIR: ${{ runner.temp }}/nightly-chaos-logs
+        run: node tools/emu/tests/bounded.mjs 1800 --require 'PASS chaos fuzz complete:' -- bash tools/emu/tests/run.sh chaos_test
+      - name: Retain failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-chaos-evidence
+          path: ${{ runner.temp }}/nightly-chaos-logs
+          retention-days: 14

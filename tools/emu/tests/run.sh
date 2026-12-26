@@ -99,14 +99,21 @@ echo "=== check_savefile (web/savefile.js)"
 bounded 60 -- node "$ROOT/tools/check_savefile.mjs"
 echo "=== check_packs (web/packs.js)"
 bounded 60 -- node "$ROOT/tools/check_packs.mjs"
+echo "=== check_installer (web/manifest.json, web/index.html, vendored esp-web-tools)"
+bounded 30 --require 'the save is out of the blast radius' -- python3 "$ROOT/tools/check_installer.py"
+echo "=== check_web_dex (web/dex.json)"
+bounded 30 --require 'web/dex.json is current' -- python3 "$ROOT/tools/gen_web_dex.py" --check
 
 # arrays, not a string: the sprite dir has to reach the compiler still quoted,
 # and passing these through eval silently strips them
 CORE=("$ROOT/gbsynth.cpp" "$ROOT/pet.cpp" "$ROOT/i18n.cpp" "$ROOT/party.cpp" "$ROOT/battle.cpp" "$ROOT/link.cpp" "$ROOT/save.cpp" "$ROOT/inventory.cpp" "$ROOT/wild.cpp" "$ROOT/steps.cpp" "$ROOT/world.cpp")
 FLAGS=(-std=c++17 -O1 -w -I"$EMU" -I"$ROOT" -DSPRITE_DIR="\"$SPRITE_DIR\"")
+if [ "${TAMA_SANITIZE:-0}" = "1" ]; then
+  FLAGS+=(-g -fno-omit-frame-pointer -fsanitize=address,undefined)
+fi
 
 # these drive setup()/loop()/render(), so they need the sketch itself
-needs_sketch() { case "$1" in touch_test|flush_test|joy_test|anim_test|swipe_test|lan_test|console_test|capture_test|hit_test|starter_test|release_test|focus_test|explore_test|evopick_test|view_test|transfer_test|dim_test|jukebox_test) return 0;; *) return 1;; esac; }
+needs_sketch() { case "$1" in touch_test|flush_test|joy_test|anim_test|swipe_test|lan_test|lan_e2e_test|console_test|capture_test|hit_test|starter_test|release_test|focus_test|explore_test|evopick_test|view_test|transfer_test|dim_test|jukebox_test|visual_test) return 0;; *) return 1;; esac; }
 
 # and these are standalone: gbsynth.cpp has no Arduino dependency at all, which
 # is the point of it -- linking the game core in would only demand stubs for
@@ -153,11 +160,11 @@ OBJ="$OUT/obj"
 mkdir -p "$OBJ"
 CORE_O=()
 for f in "${CORE[@]}"; do CORE_O+=("$OBJ/$(basename "$f" .cpp).o"); done
-SKETCH_O=("$OBJ/sketch.o" "$OBJ/host_impl.o" "$OBJ/font.o" "$OBJ/clock.o")
-HOST_O=("$OBJ/host_impl.o" "$OBJ/font.o")
+SKETCH_O=("$OBJ/sketch.o" "$OBJ/host_impl.o" "$OBJ/sdmon.o" "$OBJ/font.o" "$OBJ/clock.o")
+HOST_O=("$OBJ/host_impl.o" "$OBJ/sdmon.o" "$OBJ/font.o")
 obj_pids=()
 if [ "${#host_selected[@]}" -gt 0 ]; then
-for f in "${CORE[@]}" "$EMU/sketch.cpp" "$EMU/host_impl.cpp" "$EMU/font.cpp" "$EMU/clock.cpp"; do
+for f in "${CORE[@]}" "$ROOT/sdmon.cpp" "$EMU/sketch.cpp" "$EMU/host_impl.cpp" "$EMU/font.cpp" "$EMU/clock.cpp"; do
   throttle
   bounded 120 -- g++ "${FLAGS[@]}" -c "$f" -o "$OBJ/$(basename "$f" .cpp).o" >"$OBJ/$(basename "$f" .cpp).log" 2>&1 &
   obj_pids+=("$!")
@@ -190,15 +197,22 @@ run_one() {
     suite_sources+=("$ROOT/rtcbat.cpp")
     suite_flags+=(-I"$EMU/pmu")
   fi
+  compile_timeout=120
   case "$name" in
     audio_test) suite_flags+=(-I"$HERE/audio_stubs" -pthread);;
     workflow_test)
       suite_flags+=(-I"$HERE/audio_stubs" -pthread -DTAMA_REAL_AUDIO -DTAMA_DETERMINISTIC_CLOCK)
       suite_sources+=("$EMU/host_impl.cpp" "$EMU/clock.cpp")
-      objs+=("$OBJ/font.o")
+      objs+=("$OBJ/font.o" "$OBJ/sdmon.o")
+      ;;
+    chaos_test)
+      objs=()
+      suite_sources+=("$EMU/sketch.cpp" "${CORE[@]}" "$ROOT/sdmon.cpp" "$EMU/host_impl.cpp" "$EMU/font.cpp" "$EMU/clock.cpp")
+      suite_flags+=(-g -fno-omit-frame-pointer -fsanitize=address,undefined)
+      compile_timeout=240
       ;;
   esac
-  if ! bounded 120 -- g++ "${suite_flags[@]}" -o "$suite_out/test" "${suite_sources[@]}" "${objs[@]}" >"$suite_out/compile.log" 2>&1; then
+  if ! bounded "$compile_timeout" -- g++ "${suite_flags[@]}" -o "$suite_out/test" "${suite_sources[@]}" "${objs[@]}" >"$suite_out/compile.log" 2>&1; then
     { echo "=== $name: DID NOT COMPILE"; tail -5 "$suite_out/compile.log"; } >"$suite_out/output"
     echo fail >"$suite_out/status"
     echo "CHECK completed $name: compile failed"
@@ -211,6 +225,9 @@ run_one() {
   [ "$name" = capture_test ] &&
     test_command+=(--require 'PASS actual captures persisted: 1000'
                    --require 'PASS 1000 real UI captures -> four exec cold reloads')
+  [ "$name" = lan_e2e_test ] && test_command+=(--require 'PASS dual-instance LAN E2E complete: 3')
+  [ "$name" = visual_test ] && test_command+=(--require 'PASS 7-language visual sweep:')
+  [ "$name" = chaos_test ] && test_command=(bounded "${TAMA_CHAOS_TIMEOUT:-240}" --require 'PASS chaos fuzz complete:')
   test_command+=(--)
   [ "$name" = console_test ] &&
     test_command+=(env "TAMA_SAVE_FIXTURE=$suite_out/expanded.tpsave")
@@ -281,10 +298,26 @@ else
 fi
 mutation_ok=1
 native_ok=1
+extra_ok=1
 if [ -z "$FILTER" ]; then
+  echo "=== screenshot contract, determinism and pixel parity"
+  if ! bounded 30 --require 'PASS screenshot diff negative control:' -- python3 "$ROOT/tools/check_screens.py" --self-test; then
+    extra_ok=0
+  fi
+  if ! bounded 120 --require 'PASS screenshot contract and pixel parity:' -- python3 "$ROOT/tools/check_screens.py"; then
+    extra_ok=0
+  fi
+  echo "=== interactive Playwright browser <-> headless firmware E2E"
+  if ! bounded 180 --require 'PASS interactive browser E2E:' -- node "$ROOT/tools/web_e2e/run_e2e.mjs"; then
+    extra_ok=0
+  fi
   if [ "$BACKEND" = auto ]; then
     echo "=== native PSRAM, migration, reboot and real watchdog probe"
     if ! TAMA_TEST_LOG_DIR="$OUT" bounded 950 --require 'PASS native post-panic fresh-process persistence;' -- node "$HERE/native.mjs" "$ESP_EMULATOR"; then
+      native_ok=0
+    fi
+    echo "=== native whole-board interactive UI, battle, audio, save and 8KB stack probe"
+    if ! TAMA_TEST_LOG_DIR="$OUT" bounded 900 --require 'PASS native whole-board interactive UI, battle, audio, save and 8KB stack:' -- node "$HERE/native.mjs" "$ESP_EMULATOR" --whole-board; then
       native_ok=0
     fi
     echo "=== native assertion-failure and restored-firmware control"
@@ -307,4 +340,4 @@ if [ -z "$FILTER" ]; then
 fi
 echo
 echo "suites passed: $pass, failed: $fail, skipped: $skip"
-[ "$pass" -eq "${#selected[@]}" ] && [ "$fail" -eq 0 ] && [ "$skip" -eq 0 ] && [ "$fw_ok" -eq 1 ] && [ "$mutation_ok" -eq 1 ] && [ "$native_ok" -eq 1 ]
+[ "$pass" -eq "${#selected[@]}" ] && [ "$fail" -eq 0 ] && [ "$skip" -eq 0 ] && [ "$fw_ok" -eq 1 ] && [ "$mutation_ok" -eq 1 ] && [ "$native_ok" -eq 1 ] && [ "$extra_ok" -eq 1 ]

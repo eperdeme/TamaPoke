@@ -114,6 +114,12 @@ public:
   void fillRect(int x, int y, int w, int h, uint16_t c) {
     if (w < 0) { x += w; w = -w; }
     if (h < 0) { y += h; h = -h; }
+    if (w >= 12 && h >= 12 && !pendingTexts.empty()) {
+      pendingTexts.erase(std::remove_if(pendingTexts.begin(), pendingTexts.end(),
+        [=](const EmuDrawnText &t) {
+          return t.x >= x && t.y >= y && t.x + t.w <= x + w && t.y + t.h <= y + h;
+        }), pendingTexts.end());
+    }
     for (int j = 0; j < h; j++)
       for (int i = 0; i < w; i++) px(x + i, y + j, c);
   }
@@ -156,6 +162,16 @@ public:
   void fillRoundRect(int x, int y, int w, int h, int r, uint16_t c) {
     if (w <= 0 || h <= 0) return;
     r = std::min(r, std::min(w / 2, h / 2));
+    if (w >= 12 && h >= 12 && !pendingTexts.empty()) {
+      pendingTexts.erase(std::remove_if(pendingTexts.begin(), pendingTexts.end(),
+        [=](const EmuDrawnText &t) {
+          if (t.w <= 0 || t.h <= 0) return false;
+          return inRR(t.x, t.y, x, y, w, h, r) &&
+                 inRR(t.x + t.w - 1, t.y, x, y, w, h, r) &&
+                 inRR(t.x, t.y + t.h - 1, x, y, w, h, r) &&
+                 inRR(t.x + t.w - 1, t.y + t.h - 1, x, y, w, h, r);
+        }), pendingTexts.end());
+    }
     for (int j = y; j < y + h; j++)
       for (int i = x; i < x + w; i++)
         if (inRR(i, j, x, y, w, h, r)) px(i, j, c);

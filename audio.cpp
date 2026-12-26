@@ -156,6 +156,10 @@ static volatile uint8_t gVol = 7;
 static int16_t buf[256 * 2];  // estéreo intercalado (L=R)
 static int16_t mono[256];
 static GbSynth gSyn;
+#ifdef TAMA_ESP_EMU_BOARD
+static volatile uint32_t gEmuAudioSamples = 0;
+uint32_t emuBoardAudioSamples() { return gEmuAudioSamples; }
+#endif
 
 // The SFX tables are written in Hz; the synth speaks the Game Boy's frequency
 // register. Converting here means the cues did not have to be rewritten.
@@ -186,9 +190,16 @@ static void playTone(uint16_t f, uint16_t ms) {
       }
       buf[i * 2] = s; buf[i * 2 + 1] = s;
     }
+#ifdef TAMA_ESP_EMU_BOARD
+    gEmuAudioSamples += (uint32_t)n;
+#else
     i2s.write((uint8_t *)buf, n * 4);
+#endif
     done += n;
   }
+#ifdef TAMA_ESP_EMU_BOARD
+  vTaskDelay(pdMS_TO_TICKS(ms ? ms : 1));
+#endif
 }
 
 // Renders `ms` of audio and pushes it to the codec. Everything sounds through
@@ -200,9 +211,16 @@ static void pump(uint32_t ms) {
     size_t n = left > 256 ? 256 : left;
     gSyn.render(mono, n, gVol);
     for (size_t i = 0; i < n; i++) { buf[i * 2] = mono[i]; buf[i * 2 + 1] = mono[i]; }
+#ifdef TAMA_ESP_EMU_BOARD
+    gEmuAudioSamples += (uint32_t)n;
+#else
     i2s.write((uint8_t *)buf, n * 4);
+#endif
     left -= n;
   }
+#ifdef TAMA_ESP_EMU_BOARD
+  vTaskDelay(pdMS_TO_TICKS(ms ? ms : 1));
+#endif
 }
 
 static void audioTask(void *) {
@@ -239,7 +257,12 @@ static void audioTask(void *) {
               size_t n = dec.decode(mono, 256, gVol);
               if (!n) break;
               for (size_t i = 0; i < n; i++) { buf[i * 2] = mono[i]; buf[i * 2 + 1] = mono[i]; }
+#ifdef TAMA_ESP_EMU_BOARD
+              gEmuAudioSamples += (uint32_t)n;
+              vTaskDelay(pdMS_TO_TICKS(8));
+#else
               i2s.write((uint8_t *)buf, n * 4);
+#endif
             }
           }
           free(req.pcm);
@@ -371,6 +394,7 @@ void audioBegin() {
   pinMode(PA, OUTPUT);
   digitalWrite(PA, LOW);   // amp apagado; la tarea lo enciende al reproducir
 
+#ifndef TAMA_ESP_EMU_BOARD
   i2s.setPins(I2S_BCK_IO, I2S_WS_IO, I2S_DO_IO, I2S_DI_IO, I2S_MCK_IO);
   if (!i2s.begin(I2S_MODE_STD, SAMPLE_RATE, I2S_DATA_BIT_WIDTH_16BIT,
                  I2S_SLOT_MODE_STEREO, I2S_STD_SLOT_BOTH)) {
@@ -378,6 +402,7 @@ void audioBegin() {
     return;
   }
   if (!es8311Init()) { Serial.println("ES8311 no responde (audio off)"); return; }
+#endif
 
   Preferences p;
   p.begin("tamapoke", true);

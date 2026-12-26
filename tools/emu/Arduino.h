@@ -7,6 +7,8 @@
 #include <cmath>
 #include <string>
 #include <chrono>
+#include <vector>
+#include <algorithm>
 
 #define IRAM_ATTR
 #define PROGMEM
@@ -74,6 +76,11 @@ public:
   }
   size_t length() const { return s.size(); }
   bool startsWith(const char *p) const { return s.rfind(p, 0) == 0; }
+  bool endsWith(const char *p) const {
+    if (!p) return false;
+    size_t n = strlen(p);
+    return s.size() >= n && s.compare(s.size() - n, n, p) == 0;
+  }
   String substring(int a) const { return String(a <= (int)s.size() ? s.substr(a) : ""); }
   String substring(int a, int b) const {
     if (a >= (int)s.size() || b <= a) return String("");
@@ -91,13 +98,17 @@ inline String operator+(const char *a, const String &b) { return String(std::str
 
 // --- Serial: reads real stdin so you can type STATS / IV / EGG at the terminal ---
 struct FakeSerial {
+  unsigned long timeoutMs = 1000;
+  size_t (*onReadBytes)(uint8_t *, size_t, unsigned long) = nullptr;
   void begin(unsigned long) {}
   void setRxBufferSize(int) {}
   void setTxTimeoutMs(int) {}
-  void setTimeout(unsigned long) {}
+  void setTimeout(unsigned long ms) { timeoutMs = ms; }
   int available();
   String readStringUntil(char);
-  size_t readBytes(uint8_t *, size_t) { return 0; }
+  size_t readBytes(uint8_t *buf, size_t len) {
+    return onReadBytes ? onReadBytes(buf, len, timeoutMs) : 0;
+  }
   template <typename... A> void printf(const char *f, A... a) { std::printf(f, a...); fflush(stdout); }
   void println(const char *s = "") { std::printf("%s\n", s); fflush(stdout); }
   void println(int v) { std::printf("%d\n", v); fflush(stdout); }
@@ -106,10 +117,21 @@ struct FakeSerial {
 extern FakeSerial Serial;
 
 // The sketch registers a save flush here so a SOFTWARE restart cannot lose the
-// last few minutes. There is nothing to hook on the desktop, and the emulator
-// re-execs itself for PANIC/WDT rather than going through esp_restart().
+// last few minutes. Running the registered handlers inside FakeESP::restart()
+// lets tests catch missing saveInhibited guards before ESP.restart().
 typedef void (*shutdown_handler_t)();
-inline int esp_register_shutdown_handler(shutdown_handler_t) { return 0; }
+inline std::vector<shutdown_handler_t> &emuShutdownHandlers() {
+  static std::vector<shutdown_handler_t> h;
+  return h;
+}
+inline int esp_register_shutdown_handler(shutdown_handler_t fn) {
+  if (fn && std::find(emuShutdownHandlers().begin(), emuShutdownHandlers().end(), fn) == emuShutdownHandlers().end())
+    emuShutdownHandlers().push_back(fn);
+  return 0;
+}
+inline void emuRunShutdownHandlers() {
+  for (auto fn : emuShutdownHandlers()) fn();
+}
 
 struct FakeESP {
   // A fixed, obviously-fake value. The board reports its efuse MAC so the web
