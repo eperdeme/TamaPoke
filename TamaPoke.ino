@@ -626,6 +626,8 @@ void jukeSwipe(int dir);
 void jukeRowRect(int i, int *x, int *y, int *w, int *h);
 void jukeNavRect(int which, int *x, int *y, int *w, int *h);
 const char *tuneName(uint8_t t);
+uint8_t expedBiome(uint8_t place);
+uint8_t sceneBiome();
 const char *const SCREEN_NAME[SCR_COUNT] = {
   "starter", "region", "gallery", "dexpick", "movepick", "box",
   "party", "keyboard", "card", "player", "clock", "gym", "gympick",
@@ -3529,9 +3531,24 @@ static uint8_t speciesBiome(int16_t dex) {
   return d.biome;
 }
 
-static uint8_t sceneBiome() {
+uint8_t expedBiome(uint8_t place) {
+  static_assert(EXPED_PLACES == 4, "update EXPED_BIOMES when adding expedition destinations");
+  static const uint8_t EXPED_BIOMES[EXPED_PLACES] = {
+    BIOME_BEACH,      // 0: S_EXPED_COAST
+    BIOME_FOREST,     // 1: S_EXPED_FOREST
+    BIOME_VOLCANO,    // 2: S_EXPED_VOLCANO
+    BIOME_GRAVEYARD,  // 3: S_EXPED_RUINS
+  };
+  return EXPED_BIOMES[place % EXPED_PLACES];
+}
+
+uint8_t sceneBiome() {
   if (gBiomeOverride >= 0) return (uint8_t)gBiomeOverride;
-  return pet.isEgg() ? BIOME_MEADOW : speciesBiome(pet.speciesId);
+  if (pet.isEgg()) return BIOME_MEADOW;
+  if (worldExpedActive() && !worldExpedReady(pet.lastSeenEpoch, millis())) {
+    return expedBiome(gWorld.expedPlace);
+  }
+  return speciesBiome(pet.speciesId);
 }
 
 // hora del dia 0-23 (de la hora real cacheada cada 30s; 13 si no hay reloj)
