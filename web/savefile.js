@@ -232,9 +232,21 @@ function hex4(v) {
   return `0x${v.toString(16).toUpperCase().padStart(4, '0')}`;
 }
 
+function ckptPayload(value, magic, minSize) {
+  if (value.length < minSize + SAVE_CRC_BYTES) return null;
+  if (value[0] !== magic[0] || value[1] !== magic[1] ||
+      value[2] !== magic[2] || value[3] !== magic[3]) return null;
+  const total = u16(value, 6);
+  const bodyEnd = total - SAVE_CRC_BYTES;
+  if (bodyEnd < minSize || total > value.length) return null;
+  if (crc16(value.subarray(0, bodyEnd)) !== u16(value, bodyEnd)) return null;
+  return { size: bodyEnd, gen: u32(value, 8), view: value.subarray(0, bodyEnd) };
+}
+
 // Reads the few fields worth showing a player, so a stored backup can be
-// labelled with something recognisable instead of only a timestamp. Walks the
-// key-driven format save.cpp writes, including the version's length width.
+// labelled with something recognisable instead of only a timestamp. Prefers the
+// newest intact TKP1/TKY1 checkpoints (modern v4+/v5+ saves no longer mirror
+// legacy keys), falling back to legacy tnam/dexn/age for older v1 backups.
 //
 // Deliberately TOLERANT: it is only used for a label, so anything it cannot make
 // sense of comes back undefined rather than throwing and losing the backup a
@@ -242,15 +254,46 @@ function hex4(v) {
 export function describeBackup(blob) {
   const out = {};
   try {
+    let bestPet = null;
+    let bestPly = null;
+    let legacyTrainer;
+    let legacyDex;
+    let legacyAge;
     for (const { space, key, value } of readEntries(blob)) {
       if (space !== 0) continue;
       const len = value.length;
-      if (key === 'tnam' && len) out.trainer = trimText(value);
-      else if (key === 'dexn' && len >= 2) out.dex = (value[0] | (value[1] << 8)) << 16 >> 16;
-      else if (key === 'age' && len >= 4) {
-        out.ageMinutes = value[0] | (value[1] << 8) | (value[2] << 16) | (value[3] << 24);
+      if (key === 'petA' || key === 'petB') {
+        const c = ckptPayload(value, [0x54, 0x4b, 0x50, 0x31], 70); // "TKP1"
+        if (c && (!bestPet || c.gen > bestPet.gen)) bestPet = c;
+      } else if (key === 'plyA' || key === 'plyB') {
+        const c = ckptPayload(value, [0x54, 0x4b, 0x59, 0x31], 42); // "TKY1"
+        if (c && (!bestPly || c.gen > bestPly.gen)) bestPly = c;
+      } else if (key === 'tnam' && len) legacyTrainer = trimText(value);
+      else if (key === 'dexn' && len >= 2) legacyDex = (value[0] | (value[1] << 8)) << 16 >> 16;
+      else if (key === 'age' && len >= 4) legacyAge = u32(value, 0);
+    }
+    if (bestPet) {
+      const v = bestPet.view;
+      out.ageMinutes = u32(v, 12);
+      out.dex = (v[20] | (v[21] << 8)) << 16 >> 16;
+    } else {
+      if (legacyDex !== undefined) out.dex = legacyDex;
+      if (legacyAge !== undefined) out.ageMinutes = legacyAge;
+    }
+    if (bestPly) {
+      const v = bestPly.view;
+      const dexBytes = u16(v, 12);
+      const regions = v[14];
+      const extraGyms = v[15];
+      const trainerLen = v[16];
+      const scalarLen = v[19] || 42;
+      const trainerOff = scalarLen + 2 * dexBytes + 4 * extraGyms + 2 * regions;
+      if (trainerLen > 0 && trainerOff + trainerLen <= bestPly.size) {
+        const name = trimText(v.subarray(trainerOff, trainerOff + trainerLen));
+        if (name) out.trainer = name;
       }
     }
+    if (!out.trainer && legacyTrainer) out.trainer = legacyTrainer;
   } catch {
     // a label is never worth failing a backup over
   }

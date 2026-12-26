@@ -134,12 +134,30 @@ public:
   }
 };
 
+#ifdef TAMA_ESP_EMU_BOARD
+volatile uint32_t gEmuBoardFlushes = 0;
+class EmuBoardPanel : public Arduino_GFX {
+public:
+  EmuBoardPanel() : Arduino_GFX(LCD_WIDTH, LCD_HEIGHT) {}
+  bool begin(int32_t = GFX_NOT_DEFINED) override { return true; }
+  void writePixelPreclipped(int16_t, int16_t, uint16_t) override {}
+  void draw16bitRGBBitmap(int16_t, int16_t, uint16_t *, int16_t, int16_t) override {
+    gEmuBoardFlushes++;
+  }
+  void setBrightness(uint8_t) {}
+};
+EmuBoardPanel *panel = new EmuBoardPanel();
+Arduino_Canvas *gfx = new UiCanvas(LCD_WIDTH, LCD_HEIGHT, panel);
+struct { bool active = false; bool pressed = false; int16_t x = 0, y = 0; } gEmuBoardTouch;
+uint32_t emuBoardAudioSamples();
+#else
 Arduino_DataBus *bus = new Arduino_ESP32QSPI(
   LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
 Arduino_CO5300 *panel = new Arduino_CO5300(
   bus, LCD_RESET, 0 /*rotation*/, LCD_WIDTH, LCD_HEIGHT, 6, 0, 0, 0);
 // Framebuffer completo en PSRAM: dibujamos todo y hacemos flush() (sin parpadeo)
 Arduino_Canvas *gfx = new UiCanvas(LCD_WIDTH, LCD_HEIGHT, panel);
+#endif
 
 enum : uint8_t { UI_ALIGN_LEFT = 0, UI_ALIGN_CENTER = 1, UI_ALIGN_RIGHT = 2 };
 
@@ -616,6 +634,7 @@ const char *const SCREEN_NAME[SCR_COUNT] = {
   "team", "world", "quick", "town", "arena", "tower", "raid", "fish"
 };
 static_assert(sizeof(SCREEN_NAME) / sizeof(SCREEN_NAME[0]) == SCR_COUNT, "SCREEN_NAME count mismatch");
+uint8_t uiScreenCount() { return SCR_COUNT; }
 
 // Badge art for a region, or nullptr when that region has none yet.
 //
@@ -1477,7 +1496,9 @@ void setup() {
   // CRITICO: sin esto, Serial.print BLOQUEA el juego cuando no hay un
   // monitor serie abierto en el host (el bufer TX del USB CDC se llena
   // y nadie lo vacia) -> con timeout 0 los mensajes se descartan
+#ifndef TAMA_ESP_EMU_BOARD
   Serial.setTxTimeoutMs(0);
+#endif
   Serial.printf("TamaPoke fw v%s\n", FW_VERSION);
   bootReport();   // why the last run ended, and what it was doing
   // BEFORE anything opens the game namespace or loads a creature into RAM. A
@@ -1493,6 +1514,7 @@ void setup() {
   farewellLevelLoad();  // nivel de despedida (por defecto: 73, el juego original)
   eggPreferNewLoad();   // huevos: priorizar lineas nuevas (por defecto: si)
   stepCounterLoad();    // contador de pasos: activado por defecto ("stepen")
+#ifndef TAMA_ESP_EMU_BOARD
   Wire.begin(IIC_SDA, IIC_SCL);
   // CST9217 (tactil), AXP2101 (PMU) y PCF85063 (RTC) comparten este bus I2C.
   // Red de seguridad para PMU/RTC (SensorLib NO respeta este timeout en el
@@ -1504,6 +1526,7 @@ void setup() {
   // inicializar el display. Si el PMU se reseteo (drenaje total), este rail
   // queda OFF y la pantalla se ve negra aunque el resto de la placa funcione.
   pmuEnablePanel();
+#endif
 
   // QSPI a 80MHz (por defecto 40): el flush del framebuffer es el cuello de
   // botella del fps (~56ms a 40MHz). Si el panel mostrara basura, bajar a 40M.
@@ -1520,6 +1543,7 @@ void setup() {
   panel->setBrightness(0);
   gFirstFrame = true;
 
+#ifndef TAMA_ESP_EMU_BOARD
   touch.setPins(TP_RESET, TP_INT);
   bool touchOk = false;
   for (int i = 0; i < 3 && !touchOk; i++) {  // a veces falla al primer intento
@@ -1535,6 +1559,7 @@ void setup() {
   // INT activo-bajo: salta cuando hay datos. Gatea las lecturas I2C (ver loop)
   pinMode(TP_INT, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(TP_INT), touchIsr, FALLING);
+#endif
 
   party.begin();
   if (!party.box.data()) {
@@ -1550,6 +1575,9 @@ void setup() {
   sdBegin();
   thumbs.load();
 
+#ifdef TAMA_ESP_EMU_BOARD
+  uint32_t e = CLOCK_EPOCH_FLOOR + 13 * 3600;
+#else
   // reloj real: aplica el tiempo que estuvo apagado
   rtcBegin();
   batBegin();
@@ -1565,6 +1593,7 @@ void setup() {
     e = rtcEpoch();                  // igual, solo importan las diferencias)
     Serial.println("RTC sin hora: sembrado, sin progresion offline esta vez");
   }
+#endif
   if (!focusBlocked) pet.syncClock(e);
 
   audioBegin();  // ES8311 + I2S + amplificador (suena un jingle de arranque)
@@ -2192,7 +2221,7 @@ void handleSerial() {
       ESP.restart();
       return;
     }
-    if (ok) { Serial.println("DONE"); delay(100); ESP.restart(); }
+    if (ok) { saveInhibited = true; Serial.println("DONE"); delay(100); ESP.restart(); }
   } else if (line == "WIPE") {
     // Set BEFORE the restart, because the restart runs the shutdown handler, and
     // that handler's whole job is to flush a pending save. Without this it would
@@ -2286,6 +2315,39 @@ void handleSerial() {
                   pet.shiny, pet.streak, pet.bestStreak, pet.bond, pet.medals,
                   pet.totalMedals, pet.nick);
     Serial.println("DONE");
+#ifdef TAMA_ESP_EMU_BOARD
+  } else if (line.startsWith("TAP ")) {
+    int tx = 0, ty = 0;
+    if (sscanf(line.c_str() + 4, "%d %d", &tx, &ty) == 2) {
+      gEmuBoardTouch = { true, true, (int16_t)tx, (int16_t)ty };
+      gTouchIrq = true;
+      delay(25);
+      handleTouch();
+      delay(25);
+      gEmuBoardTouch.pressed = false;
+      gTouchIrq = true;
+      handleTouch();
+      gEmuBoardTouch.active = false;
+      render();
+    }
+    Serial.println("DONE");
+  } else if (line.startsWith("SWIPE ")) {
+    int dx = 0, dy = 0;
+    if (sscanf(line.c_str() + 6, "%d %d", &dx, &dy) == 2) {
+      if (abs(dx) >= abs(dy)) onSwipe(dx > 0 ? 1 : -1);
+      else onSwipeV(dy > 0 ? 1 : -1);
+      render();
+    }
+    Serial.println("DONE");
+  } else if (line == "STACK") {
+    Serial.printf("STACK loop_hwm=%u screen=%s flushes=%lu audio_samples=%lu psram=%u\n",
+                  (unsigned)uxTaskGetStackHighWaterMark(nullptr),
+                  SCREEN_NAME[uiCurrentScreen() % SCR_COUNT],
+                  (unsigned long)gEmuBoardFlushes,
+                  (unsigned long)emuBoardAudioSamples(),
+                  (unsigned)ESP.getFreePsram());
+    Serial.println("DONE");
+#endif
   }
 }
 
@@ -2328,7 +2390,13 @@ void handleTouch() {
   if (!gTouchIrq && !wasPressed) return;
   gTouchIrq = false;
   int16_t x, y;
+#ifdef TAMA_ESP_EMU_BOARD
+  x = gEmuBoardTouch.x;
+  y = gEmuBoardTouch.y;
+  bool pressed = gEmuBoardTouch.active && gEmuBoardTouch.pressed;
+#else
   bool pressed = touch.getPoint(&x, &y, 1) > 0;
+#endif
 
   // saco de entrenamiento: each tap counts immediately; swipe > 85 px exits early
   if (sackOpen) {
@@ -5250,7 +5318,7 @@ void uiDrawTileDots() {
   int t = uiTileIndex();
   if (t < 0) return;
   uint16_t ink = uiChromeInk();
-  if (t == TILE_PET) {
+  if (t == TILE_PET && !pet.isEgg()) {
     char left[28], right[24];
     snprintf(left, sizeof(left), "< %s", T(S_TEAM));
     snprintf(right, sizeof(right), "%s >", T(S_WORLD));
@@ -5672,6 +5740,7 @@ void render() {
       for (auto &c : CRACK1) gfx->fillRect(x + c[0] * s, y + c[1] * s, s, s, INK_K);
     if (pet.eggCracks() >= 2)
       for (auto &c : CRACK2) gfx->fillRect(x + c[0] * s, y + c[1] * s, s, s, INK_K);
+    gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
     if (pet.eggRarity() >= R_RARO) {
       const char *rar = (pet.eggRarity() == R_LEGENDARIO) ? T(S_EGG_LEGEND) : T(S_EGG_RARE);
       gfx->setTextColor(pet.eggRarity() == R_LEGENDARIO ? UI_BAR_WARN : 0x4C98);
@@ -5682,7 +5751,6 @@ void render() {
     char reg[24];
     snprintf(reg, sizeof(reg), T(S_POKEDEX_FMT),
              pet.dexCountIn(DEXV_COMPLETE, false, 1, DEX_COUNT), DEX_COUNT);
-    gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
     gfx->setTextColor(inkColor());
     gfx->setTextSize(2);
     gfx->setCursor(CX - strlen(reg) * 6, 344);
@@ -5709,10 +5777,10 @@ void render() {
     gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
     drawBars();
     drawButtons();
-    drawCelebration();
     if (pet.wantEvolveButton()) drawEvolveButton();        // CTA rojo: evolucionar
     else if (pet.canRunawayNow()) drawRunawayButton();     // CTA sombrio: escapada (abandono)
     else if (pet.wantFarewellButton()) drawFarewellButton();  // CTA dorado: despedida
+    else drawCelebration();
   }
 
   if (pet.sleeping) {
