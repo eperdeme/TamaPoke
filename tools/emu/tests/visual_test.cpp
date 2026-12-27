@@ -52,6 +52,7 @@ extern bool battleOpen, btlNewBadge, pickOpen, bagOpen, jukeOpen, memoOpen, lanO
 extern uint8_t menuPage, clockPage, cardPage, partyDetail, boxDetail, galleryFilter, galleryRegion;
 extern uint8_t townView, cafePage, playerPage, medalsPage, btlMenu, btlTrainGain, btlTrainWhich;
 extern uint8_t pickTrainer, pickPage, raidRegion, raidStage;
+extern uint16_t squadMask;
 extern uint64_t btlWinUntil;
 extern uint32_t btlWinCoins;
 extern ItemKey btlWinItem;
@@ -118,6 +119,18 @@ static const ScreenCase SCREENS[] = {
   { "gympick", []() { gymOpen = true; gymPick = true; } },
   { "gyms", []() { gymOpen = true; gymPick = false; } },
   { "pick", []() { pickTrainer = 2; pickHard = false; pickPage = 0; pickDefault(4); pickOpen = true; } },
+  { "pick_box1", []() {
+      PartyMon b{};
+      b.dex = 3; b.level = 100; b.shiny = 1;
+      b.ivAtk = b.ivDef = b.ivSpe = b.ivHp = 31;
+      party.box[0] = b;
+      party.boxSave();
+      pickTrainer = 2; pickHard = false;
+      pickDefault(5);
+      squadMask |= (uint16_t)(1u << (1 + PARTY_FOLLOWERS));
+      pickPage = 1;
+      pickOpen = true;
+  } },
   { "tower", []() { towerOpen = true; } },
   { "raid", []() { raidRegion = 0; raidStage = 1; raidOpen = true; } },
   { "btlmenu", []() { startTrainerBattle(3, false); btlMenu = 0; } },

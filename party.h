@@ -12,6 +12,12 @@
 // A runaway does not: it is the game's one punishing outcome, and letting a
 // neglected pet come back as a team member would take the sting out of it.
 #define PARTY_SLOTS 6
+// The 6-slot party is 1 active companion/egg (in Pet) + 5 followers in
+// slots[0..PARTY_FOLLOWERS-1]. PARTY_SLOTS remains 6 in KBC3 so checkpoints
+// and .tpsave v3 backups stay binary-identical; slots[PARTY_FOLLOWERS] is
+// reconciled into slots[0..4] or box[] on boot.
+#define PARTY_FOLLOWERS (PARTY_SLOTS - 1)
+static_assert(PARTY_FOLLOWERS == 5, "active companion + 5 followers = party of 6");
 // v3.23 and every earlier box had 18 slots. Keep that dimension explicit: a
 // legacy blob's length alone cannot distinguish fewer current-size records from
 // more shorter records once the box grows.
@@ -155,6 +161,11 @@ public:
   bool isFull() const { return count() >= PARTY_SLOTS; }
   int firstFree() const;        // index of the first empty slot, -1 if full
   bool add(const PartyMon &m);  // into the first free slot; false if full
+  uint8_t followerCount() const;
+  bool followersFull() const { return firstFreeFollower() < 0; }
+  int firstFreeFollower() const;
+  bool addFollower(const PartyMon &m);
+  bool reconcileOverflowSlot();
   bool replaceAt(uint8_t i, const PartyMon &m);
   bool releaseAt(uint8_t i);    // free a slot again
   bool save();

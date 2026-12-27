@@ -71,7 +71,7 @@ async function captureMutation(directory, source) {
       `bypassed capture placement was not detected: ${result.failure}\n${result.output.slice(-6000)}`);
       console.log('PASS mutation caught-creature placement/save bypass: durable population assertion');
     } else {
-      assert(result.ok && [6, 256, 512, 1000].every((count) =>
+      assert(result.ok && [5, 256, 512, 1000].every((count) =>
         result.output.includes(`MILESTONE cold-reload captures=${count} `)) &&
         result.output.includes('PASS actual captures persisted: 1000'),
       `fixed actual capture regression failed: ${result.failure}\n${result.output.slice(-6000)}`);
