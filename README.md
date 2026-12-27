@@ -285,12 +285,17 @@ brings ELECTIVIRE, MAGMORTAR and RHYPERIOR waiting on exactly the same thing.
 
 ### Your party
 - A **farewell** or a **release** doesn't end the relationship any more — the creature
-  **joins your party** (6 slots), keeping its species, nickname, shiny status, IVs,
+  **joins your party** (6 slots total: Slot 1 is your active companion or egg,
+  plus 5 follower slots), keeping its species, nickname, shiny status, IVs,
   training, moves, the level it reached **and its whole care state**. It is frozen
   *while stored*: it does not age or train until you raise it again.
-- The **Box holds 1,200 Pokemon**, plus six party members and the active creature:
-  **1,207 total**. Existing collections migrate in place; old records are retained
-  until the new storage has two verified checkpoint copies.
+- The **Box holds 1,200 Pokemon**, plus your 6-slot party (active companion and
+  five followers): **1,206 total**. Existing collections migrate in place; any
+  legacy 6th follower moves into the Box automatically on upgrade with zero data
+  loss, and old records are retained until the new storage has two verified
+  checkpoint copies. Page 2 of the battle squad picker also offers the first
+  6 Pokémon from Box Page 1 (badged **B1**) as optional backup fighters while
+  keeping your party selected by default.
   Rim-drag to turn a page (pages compact to your stored Pokémon and wrap 1 ↔ N, exposing a trailing deposit page whenever **TO BOX** is active); hold the Box's sort hub for one second to open large controls that jump ten pages at a time.
 - **Choosing who you raise.** Tap a party slot and press **MAKE ACTIVE**. It is a
   true *exchange* — the creature on the main screen takes the slot the newcomer
@@ -368,7 +373,7 @@ spare space fit together; unused flash alone is not the storage budget.
 
 The emulator capture regression uses test encounters and Master Balls, but the
 real bag, catch, result and storage handlers. It catches 1,000 Pokemon and
-compares every stored record after cold-process restarts at 6, 256, 512 and
+compares every stored record after cold-process restarts at 5, 256, 512 and
 1,000 captures, while preserving the original active creature and player.
 Run `bash tools/emu/tests/run.sh capture` to repeat it. This complements, rather
 than replaces, physical-board power-cut testing.
@@ -968,7 +973,7 @@ beach, forest, volcano, mountain, snow, graveyard). Sleeping forces night.
 
 - `TamaPoke.ino` — init, game loop, render of every screen, gestures, serial console, audio
 - `pet.h` / `pet.cpp` — pet state and logic (stats, evolution, life cycle, streak/bond/medals, NVS)
-- `party.h` / `party.cpp` — the 6 retired pets kept from farewells and releases
+- `party.h` / `party.cpp` — the 5 follower slots alongside the active companion (6-slot party) plus the 1,200-slot Box
 - `sdmon.h` / `sdmon.cpp` — TPK1 (animated) and TPK2 (PMD) sprites + thumbnails, and file reception over USB (PUT/LS)
 - `rtcbat.h` / `rtcbat.cpp` — PCF85063 RTC + AXP2101 PMU (battery, brightness, PWR button)
 - `audio.h` / `audio.cpp` — ES8311 + I2S + Game-Boy-style tone synth (non-blocking task)
