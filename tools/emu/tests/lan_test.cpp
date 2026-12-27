@@ -64,7 +64,7 @@ int main(){
   if (pet.awaitingStarter()) pet.chooseStarter(4);
   if (pet.isEgg()) pet.dbgHatchAs(6,false);
   // a party that is deliberately NOT the squad we advertise
-  for (int i=0;i<PARTY_SLOTS;i++){ PartyMon m; m.dex=20+i; m.level=30;
+  for (int i=0;i<PARTY_FOLLOWERS;i++){ PartyMon m; m.dex=20+i; m.level=30;
     m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=20; party.replaceAt(i,m); }
   squadMask = 0xFFFF;
 
@@ -170,7 +170,7 @@ int main(){
   // --- the team you pick is the team that gets offered
   {
     lanOpen = false; battleOpen = false; btlLink = false;
-    for (int i=0;i<PARTY_SLOTS;i++){ PartyMon m; m.dex=30+i*5; m.level=45;
+    for (int i=0;i<PARTY_FOLLOWERS;i++){ PartyMon m; m.dex=30+i*5; m.level=45;
       m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=20; party.replaceAt(i,m); }
     lanWantHost = true;
     pickTrainer = PICK_LAN; pickHard = false; pickPage = 0;

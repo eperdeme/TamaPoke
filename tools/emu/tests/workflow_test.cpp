@@ -194,7 +194,7 @@ static void fixture(const Case &test) {
     pet.badgesHardX[region - 1] = (uint16_t)(3u << region);
   }
   const int16_t species[] = {25, 258, 493, 700, 1025, 892};
-  unsigned members = test.boxCapture ? PARTY_SLOTS : PARTY_SLOTS - 1;
+  unsigned members = test.boxCapture ? PARTY_FOLLOWERS : PARTY_FOLLOWERS - 1;
   for (unsigned slot = 0; slot < members; slot++) {
     PartyMon member{};
     member.dex = species[slot]; member.level = losing ? 1 : (10 + slot);
@@ -205,7 +205,7 @@ static void fixture(const Case &test) {
     if (losing) member.moves[0] = growl;
     member.shiny = slot % 2;
     snprintf(member.nick, sizeof(member.nick), "PARTY %u", slot);
-    require(party.add(member), "could not seed disposable party");
+    require(party.addFollower(member), "could not seed disposable party");
   }
   for (unsigned slot : {0u, (unsigned)BOX_SLOTS / 2, (unsigned)BOX_SLOTS - 1}) {
     party.box[slot] = party.slots[slot % 5];
@@ -282,7 +282,7 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
   printf("MILESTONE battle-started %s sound=%s music-writes=%zu\n", test.name, sound, audioRuntime.battleWrites);
   unsigned attacks = 0;
   PartyMon caught = test.gym ? PartyMon{} : wildToPartyMon();
-  int partySlot = party.firstFree(), boxSlot = party.boxFirstFree();
+  int partySlot = party.firstFreeFollower(), boxSlot = party.boxFirstFree();
   if (test.ending == Ending::Flee) {
     for (unsigned tap = 0; battleOpen && !btlOver && tap < 40; tap++) {
       if (btlMsgCount) click(233, 320);

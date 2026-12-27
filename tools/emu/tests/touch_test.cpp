@@ -49,6 +49,8 @@ void leaveSack();
 void startGame();
 void startSack();
 void pickDefault(uint8_t cap);
+void renderPick();
+extern Arduino_Canvas *gfx;
 uint8_t pickChosen();
 bool startWildBattle(uint8_t region, bool hard);
 extern const char *const SCREEN_NAME[];
@@ -241,14 +243,16 @@ int main(int argc, char **argv) {
     printf("PASS: top taps count hits without closing the bag game\n");
   }
 
-  // Wild battles always bring the full carried team regardless of prior 3v3 squadMask.
+  // Wild battles always bring the full carried team (1 active + 5 followers = 6,
+  // or 5 while raising an egg) regardless of prior 3v3 squadMask.
   {
     PartyMon savedParty[PARTY_SLOTS];
-    for (int i = 0; i < PARTY_SLOTS; i++) {
-      savedParty[i] = party.slots[i];
+    for (int i = 0; i < PARTY_SLOTS; i++) savedParty[i] = party.slots[i];
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) {
       PartyMon m; m.dex = 10 + i; m.level = 30; m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
       party.replaceAt(i, m);
     }
+    party.releaseAt(PARTY_FOLLOWERS);
     pickDefault(3);
     if (pickChosen() != 3) { printf("FAIL: pickDefault(3) did not set 3 chosen\n"); return 1; }
     if (!startWildBattle(0, false) || btlSquadN != 6 || btlSquad[0].dex != pet.speciesId) {
@@ -258,11 +262,28 @@ int main(int argc, char **argv) {
     }
     if (pickChosen() != 3) { printf("FAIL: wild battle overwrote saved 3-mon picker mask\n"); return 1; }
     battleOpen = false;
+
+    const int16_t oldDex = pet.speciesId;
+    const uint32_t oldAge = pet.ageMinutes;
+    pet.newEgg();
+    if (startWildBattle(0, false)) {
+      printf("FAIL: wild battle should refuse while active slot is an egg\n");
+      return 1;
+    }
+    if (pickCandidates() != PARTY_FOLLOWERS) {
+      printf("FAIL: egg + 5 followers should offer 5 battle candidates (got %u)\n",
+             (unsigned)pickCandidates());
+      return 1;
+    }
+    battleOpen = false;
+    pet.dbgHatchAs(oldDex, false);
+    pet.ageMinutes = oldAge;
+    while (pet.hasLearnOffer()) pet.declineLearn();
     for (int i = 0; i < PARTY_SLOTS; i++) {
       if (savedParty[i].empty()) party.releaseAt(i);
       else party.replaceAt(i, savedParty[i]);
     }
-    printf("PASS: wild battle brings full 6-mon team after a 3v3 selection\n");
+    printf("PASS: wild battle brings full 6-mon party (5 with egg) after a 3v3 selection\n");
   }
 
   // stepsToday() resets to 0 on a new day without waiting for a new footfall.
@@ -701,24 +722,72 @@ int main(int argc, char **argv) {
   printf("PASS: hard mode keeps its own unlock order\n");
   gymHard = false; gymOpen = false; pet.badges = 0;
 
-  // ---- a live pet plus a FULL party is 7 candidates against a cap of 6. The
-  // 7th used to be counted but never drawn and never tappable, so FIGHT sat
-  // inert with no way to fix it.
+  // ---- team select: true party of 6 (active + 5 followers) + Box Page 1 ("Battle Box")
   battleOpen = false; pickOpen = false;
-  for (int i = 0; i < PARTY_SLOTS; i++) { PartyMon m; m.dex = 9 + i * 10; m.level = 40;
-    m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25; party.replaceAt(i, m); }
-  pickTrainer = 0; pickHard = false; pickPage = 0;
+  for (int i = 0; i < PARTY_SLOTS; i++) party.releaseAt(i);
+  for (auto &m : party.box) m = PartyMon();
+  party.boxSave();
+  for (int i = 0; i < PARTY_FOLLOWERS; i++) {
+    PartyMon m; m.dex = 9 + i * 10; m.level = 40;
+    m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
+    party.replaceAt(i, m);
+  }
+  pickTrainer = 0; pickHard = false; pickRegion = 0; pickPage = 0;
   pickDefault(squadCap(0, false));
   printf("     candidates=%u chosen=%u cap=%u\n",
          pickCandidates(), pickChosen(), squadCap(0, false));
-  if (pickCandidates() != PARTY_SLOTS + 1) { printf("FAIL: expected 7 candidates\n"); return 1; }
-  printf("PASS: a live pet plus a full party is 7 candidates\n");
-  if (pickChosen() > squadCap(0, false)) {
-    printf("FAIL: the picker opens over its own cap\n"); return 1; }
-  printf("PASS: it opens with a valid selection, not everything\n");
-  { uint8_t pages = (pickCandidates() + 6 - 1) / 6;
-    if (pages < 2) { printf("FAIL: 7 candidates must span 2 pages\n"); return 1; }
-    printf("PASS: the 7th is reachable on page %u of %u\n", pages, pages); }
+  if (pickCandidates() != 6 || pickChosen() != 6 || pickChosen() > squadCap(0, false)) {
+    printf("FAIL: active + 5 followers with empty box should be 6/6 candidates on 1 page\n");
+    return 1;
+  }
+  printf("PASS: active + 5 followers is a strict party of 6\n");
+
+  // Seed 8 creatures into Box: SCR_PICK must cap strictly at Box Page 1 (6 boxed -> 12 total).
+  for (int i = 0; i < 8; i++) {
+    PartyMon m; m.dex = 143 + i; m.level = 50;
+    m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
+    party.box[i] = m;
+  }
+  party.boxSave();
+  pickDefault(squadCap(0, false));
+  if (pickCandidates() != 12) {
+    printf("FAIL: expected 12 candidates (6 party + 6 Box 1), got %u\n", pickCandidates());
+    return 1;
+  }
+  if (pickChosen() != 6 || (squadMask & ~0x3Fu) != 0) {
+    printf("FAIL: pickDefault must select only the 6 party members (mask=0x%04x)\n", squadMask);
+    return 1;
+  }
+  {
+    uint8_t pages = (pickCandidates() + 6 - 1) / 6;
+    if (pages != 2) { printf("FAIL: 12 candidates must span 2 pages, got %u\n", pages); return 1; }
+    printf("PASS: Box Page 1 appends up to 6 Battle Box fighters on page 2 of %u\n", pages);
+  }
+  // Render Page 2 (Box 1): verify "B1" badge draws cleanly with zero text overlap.
+  pickPage = 1; pickOpen = true;
+  renderPick();
+  std::string pickOverlap;
+  if (!gfx->hasDrawnText("B1") || gfx->hasTextOverlap(&pickOverlap)) {
+    printf("FAIL: SCR_PICK page 2 B1 render failed (%s)\n", pickOverlap.c_str());
+    return 1;
+  }
+  // Deselect follower 4 on page 1, pick Box 1 slot 0 (dex 143) on page 2, and enter gym battle.
+  pickPage = 0;
+  click(PICK_X(5) + 40, PICK_Y(5) + 30);
+  pickPage = 1;
+  click(PICK_X(0) + 40, PICK_Y(0) + 30);
+  click(300, 366);
+  bool foundBox1 = false;
+  for (uint8_t i = 0; i < btlSquadN; i++) if (btlSquad[i].dex == 143) foundBox1 = true;
+  if (!battleOpen || btlSquadN != 6 || !foundBox1) {
+    printf("FAIL: Box 1 fighter did not enter real gym battle (open=%d n=%u found=%d)\n",
+           battleOpen, btlSquadN, foundBox1);
+    return 1;
+  }
+  printf("PASS: Box Page 1 fighter renders with B1 and enters real gym battle\n");
+  battleOpen = false; pickOpen = false; pickPage = 0;
+  for (auto &m : party.box) m = PartyMon();
+  party.boxSave();
   for (int i = 0; i < PARTY_SLOTS; i++) party.releaseAt(i);
   squadMask = 0xFFFF;
 

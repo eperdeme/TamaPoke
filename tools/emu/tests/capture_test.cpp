@@ -46,7 +46,7 @@ extern uint16_t squadMask;
 constexpr unsigned CAPTURES = 1000;
 // Keep headroom so a Master Ball drop cannot hide a missing consumption at the stack cap.
 constexpr uint8_t FIXTURE_BALLS = BAG_STACK_MAX - 1;
-static_assert(PARTY_SLOTS + BOX_SLOTS >= CAPTURES, "capture regression needs room for 1000 creatures");
+static_assert(PARTY_FOLLOWERS + BOX_SLOTS >= CAPTURES, "capture regression needs room for 1000 creatures");
 
 static void require(bool ok, const std::string &message) {
   if (!ok) throw std::runtime_error(message);
@@ -126,11 +126,13 @@ static void compareParty(const Party &actual, bool durable) {
   require(population == expected.completed, durable
       ? "capture did not increment durable population"
       : "capture did not increment live population");
-  require(actual.count() == std::min(expected.completed, unsigned(PARTY_SLOTS)),
-          "capture did not fill party before box");
-  for (unsigned index = 0; index < PARTY_SLOTS + BOX_SLOTS; index++) {
-    const PartyMon &mon = index < PARTY_SLOTS
-        ? actual.slots[index] : actual.box[index - PARTY_SLOTS];
+  require(actual.count() == std::min(expected.completed, unsigned(PARTY_FOLLOWERS)),
+          "capture did not fill follower party slots before box");
+  require(actual.slots[PARTY_FOLLOWERS].empty(),
+          "capture wrote into the reserved overflow party slot");
+  for (unsigned index = 0; index < PARTY_FOLLOWERS + BOX_SLOTS; index++) {
+    const PartyMon &mon = index < PARTY_FOLLOWERS
+        ? actual.slots[index] : actual.box[index - PARTY_FOLLOWERS];
     if (index < expected.completed)
       require(sameMon(mon, expected.caught[index]),
               std::string(durable ? "durable" : "live") +
@@ -259,10 +261,10 @@ static void capture(const std::array<Point, 4> &cells) {
   for (unsigned step = 0; battleOpen && step < 32; step++) tap(cells[0]);
   require(!battleOpen && !btlWild && !btlMsgCount, "real capture result handler did not return to idle");
   healthy();
-  if (index == PARTY_SLOTS + 1)
+  if (index == PARTY_FOLLOWERS + 1)
     printf("MILESTONE party-full -> first boxed capture\n");
   for (unsigned boxIndex : {255u, 256u, 511u, 512u})
-    if (index == PARTY_SLOTS + boxIndex + 1)
+    if (index == PARTY_FOLLOWERS + boxIndex + 1)
       printf("MILESTONE exact durable box index=%u captures=%u\n", boxIndex, index);
 }
 
@@ -312,7 +314,7 @@ static void expectations(bool write) {
 }
 
 static bool checkpoint(unsigned completed) {
-  return completed == PARTY_SLOTS || completed == 256 || completed == 512 || completed == CAPTURES;
+  return completed == PARTY_FOLLOWERS || completed == 256 || completed == 512 || completed == CAPTURES;
 }
 
 static int scenario(const char *program, bool reload) {

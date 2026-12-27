@@ -461,10 +461,19 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     partyOpen = true; partyDetail = 1;
   }
   else if (!strcmp(screen, "pick")) {
-    static const int fill[]={9,25,143,94,131,3};
-    static const int fill6[]={9,25,143,94,131,3};
-    for(int i=0;i<6;i++){ PartyMon m; m.dex=fill6[i]; m.level=40+i*6;
-      m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=25; party.replaceAt(i,m); }
+    static const int fill5[] = { 9, 25, 143, 94, 131 };
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) {
+      PartyMon m; m.dex = fill5[i]; m.level = 40 + i * 6;
+      m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
+      party.replaceAt(i, m);
+    }
+    static const int box3[] = { 3, 65, 149 };
+    for (int i = 0; i < 3; i++) {
+      PartyMon m; m.dex = box3[i]; m.level = 55 + i * 5;
+      m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
+      party.box[i] = m;
+    }
+    party.boxSave();
     pickTrainer = 7; pickHard = false; pickPage = 0;
     pickDefault(6); pickOpen = true;
   }
@@ -491,12 +500,12 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
   }
   else if (!strcmp(screen, "party") || !strcmp(screen, "partyfull")) {
     partyOpen = true;
-    static const int fill[] = { 6, 25, 149, 94, 143, 131 };
-    static const char *nk[] = { "EMBER", "SPARK", "", "SPOOK", "", "" };
-    int n = !strcmp(screen, "partyfull") ? 6 : 3;
+    static const int fill[] = { 25, 149, 94, 143, 131 };
+    static const char *nk[] = { "SPARK", "", "SPOOK", "", "" };
+    int n = !strcmp(screen, "partyfull") ? PARTY_FOLLOWERS : 3;
     for (int i = 0; i < n; i++) {
       PartyMon m;
-      m.dex = fill[i]; m.level = 40 + i * 7; m.shiny = (i == 2);
+      m.dex = fill[i]; m.level = 40 + i * 7; m.shiny = (i == 1);
       m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 25;
       snprintf(m.nick, sizeof(m.nick), "%s", nk[i]);
       party.replaceAt(i, m);

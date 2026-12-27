@@ -126,6 +126,8 @@ int main(){
   int16_t was = pet.speciesId;
   focusSwap(0);
   ck(pet.speciesId==was, "swapping with an empty slot changes nothing");
+  focusSwap(PARTY_FOLLOWERS);
+  ck(pet.speciesId==was, "and the 6th reserve slot is out of range for live focusSwap");
   focusSwap(PARTY_SLOTS + 3);
   ck(pet.speciesId==was, "and neither does an out-of-range slot");
 
@@ -281,6 +283,50 @@ int main(){
     focusSwap(4);                                  // and back: the flag goes with it
     ck(party.slots[4].dex == 6 && party.slots[4].farewellDone(),
        "banked again, the flag is still on its record");
+  }
+
+  // --- interrupted pre-upgrade focusSwap(5) recovers safely before overflow migration
+  {
+    nvsResumeWrites();
+    party.focusEnd();
+    for (int i = 0; i < PARTY_SLOTS; i++) party.releaseAt(i);
+    for (auto &m : party.box) m = PartyMon();
+    party.boxSave();
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) {
+      PartyMon f; f.dex = 10 + i; f.level = 30; f.stateVersion = 1;
+      party.replaceAt(i, f);
+    }
+    PartyMon legacy5; legacy5.dex = 131; legacy5.level = 55; legacy5.stateVersion = 1;
+    strcpy(legacy5.nick, "LEG5");
+    party.replaceAt(PARTY_FOLLOWERS, legacy5);
+    pet.dbgHatchAs(6, false);
+    while (pet.hasLearnOffer()) pet.declineLearn();
+    pet.ageMinutes = 40UL * 60;
+    pet.saveNow();
+
+    const PartyMon out = pet.toPartyMon();
+    ck(party.focusBegin(PARTY_FOLLOWERS, out, false, legacy5, pet.petGeneration()),
+       "simulated pre-upgrade focus journal on slot 5 persists");
+    party.~Party();
+    new (&party) Party();
+    party.begin();
+    pet.begin();
+    focusRecover();
+    ck(!focusBlocked, "focusRecover finishes pre-upgrade slot 5 swap cleanly");
+    ck(party.reconcileOverflowSlot(), "overflow migration moves displaced slot 5 creature");
+    ck(party.slots[PARTY_FOLLOWERS].empty(), "slot 5 is empty after migration");
+    int seen6 = (pet.speciesId == 6) ? 1 : 0;
+    int seen131 = (pet.speciesId == 131) ? 1 : 0;
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) {
+      if (party.slots[i].dex == 6) seen6++;
+      if (party.slots[i].dex == 131) seen131++;
+    }
+    for (const auto &b : party.box) {
+      if (b.dex == 6) seen6++;
+      if (b.dex == 131) seen131++;
+    }
+    ck(seen6 == 1 && seen131 == 1,
+       "pre-upgrade interrupted slot-5 swap keeps both creatures exactly once");
   }
 
   printf(bad?"FAILED %d\n":"OK\n", bad);

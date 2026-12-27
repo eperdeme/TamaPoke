@@ -581,6 +581,57 @@ bool Party::add(const PartyMon &m) {
   return false;
 }
 
+uint8_t Party::followerCount() const {
+  uint8_t n = 0;
+  for (int i = 0; i < PARTY_FOLLOWERS; i++)
+    if (!slots[i].empty()) n++;
+  return n;
+}
+
+int Party::firstFreeFollower() const {
+  for (int i = 0; i < PARTY_FOLLOWERS; i++)
+    if (slots[i].empty()) return i;
+  return -1;
+}
+
+bool Party::addFollower(const PartyMon &m) {
+  if (!ready) { healthy = false; Serial.println("save: party is read-only"); return false; }
+  int i = firstFreeFollower();
+  if (i < 0) return false;
+  slots[i] = m;
+  if (save()) return true;
+  slots[i] = PartyMon();
+  return false;
+}
+
+bool Party::reconcileOverflowSlot() {
+  if (slots[PARTY_FOLLOWERS].empty()) return true;
+  if (!ready) return false;
+  int freeParty = firstFreeFollower();
+  if (freeParty >= 0) {
+    PartyMon m = slots[PARTY_FOLLOWERS];
+    slots[freeParty] = m;
+    slots[PARTY_FOLLOWERS] = PartyMon();
+    if (persist()) return true;
+    slots[PARTY_FOLLOWERS] = m;
+    slots[freeParty] = PartyMon();
+    return false;
+  }
+  int freeBox = boxFirstFree();
+  if (freeBox >= 0) {
+    PartyMon m = slots[PARTY_FOLLOWERS];
+    box[freeBox] = m;
+    slots[PARTY_FOLLOWERS] = PartyMon();
+    if (persist()) return true;
+    slots[PARTY_FOLLOWERS] = m;
+    box[freeBox] = PartyMon();
+    return false;
+  }
+  // Extreme 1,207-mon full save (active + 5 followers + 1,200 box + slots[5]):
+  // keep slots[5] safely intact in KBC3 until any slot opens. Zero data loss.
+  return true;
+}
+
 bool Party::replaceAt(uint8_t i, const PartyMon &m) {
   if (i >= PARTY_SLOTS || !ready) return false;
   const PartyMon before = slots[i];

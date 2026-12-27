@@ -628,6 +628,9 @@ void jukeNavRect(int which, int *x, int *y, int *w, int *h);
 const char *tuneName(uint8_t t);
 uint8_t expedBiome(uint8_t place);
 uint8_t sceneBiome();
+uint8_t uiPartyTotalCount();
+int pickBox1Slot(uint8_t k);
+static const PartyMon *pickStoredMon(uint8_t n);
 const char *const SCREEN_NAME[SCR_COUNT] = {
   "starter", "region", "gallery", "dexpick", "movepick", "box",
   "party", "keyboard", "card", "player", "clock", "gym", "gympick",
@@ -827,8 +830,9 @@ static bool gymUnlocked(uint8_t idx, bool hard) {
   return idx == 0 || pet.hasBadge(gymRegion, idx - 1, hard);
 }
 
-// Team select. Candidate 0 is the live pet, 1..PARTY_SLOTS are the banked
-// members, so one bitmask covers the whole pool.
+// Team select. Candidate 0 is the live pet, 1..PARTY_FOLLOWERS are the 5
+// followers in the party, and PICK_PARTY_CANDS..PICK_MAX_CANDS-1 are Box Page 1
+// ("Battle Box"). All fit in a single uint16_t squadMask.
 bool pickOpen = false;
 // The team picker serves the gym ladder and the LAN screen both. PICK_LAN is
 // not a trainer index: squadCap() already returns an uncapped six for anything
@@ -845,8 +849,12 @@ uint8_t pickRegion = 0;
 #define PICK_TRAINERS (TRAINER_SETS[pickRegion % GYM_REGIONS].list)
 bool lanWantHost = true;   // which button opened the picker
 uint16_t squadMask = 0xFFFF;   // everything, until the player says otherwise
-uint8_t squadOrder[PARTY_SLOTS + 1] = { 0, 1, 2, 3, 4, 5, 6 };
-uint8_t squadOrderN = PARTY_SLOTS + 1;
+#define PICK_PARTY_CANDS (1 + PARTY_FOLLOWERS)
+#define PICK_BOX1_CANDS  BOX_PER_PAGE
+#define PICK_MAX_CANDS   (PICK_PARTY_CANDS + PICK_BOX1_CANDS)
+static_assert(PICK_MAX_CANDS <= 16, "PICK_MAX_CANDS must fit in uint16_t squadMask");
+uint8_t squadOrder[PICK_MAX_CANDS] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+uint8_t squadOrderN = PICK_PARTY_CANDS;
 uint8_t pickOrderOf(uint8_t n);
 void syncSquadOrderFromMask(uint16_t mask);
 uint8_t pickPage = 0;
@@ -1574,6 +1582,7 @@ void setup() {
   // generation, and BEFORE syncClock() below, so offline progression is applied
   // to whichever creature the swap actually settled on.
   focusRecover();
+  if (!focusBlocked) party.reconcileOverflowSlot();
   sdBegin();
   thumbs.load();
 
@@ -1707,13 +1716,18 @@ void loop() {
     thumbs.load();
   }
 
+  if (!focusBlocked && !partyPick && pet.endedKind == CER_NONE &&
+      !party.slots[PARTY_FOLLOWERS].empty() && party.writable()) {
+    party.reconcileOverflowSlot();
+  }
+
   // A farewell or release just finished: the creature is waiting for a slot.
   // With room it simply joins; with a full party the player is taken straight
   // to the party screen to choose who it replaces, or to let it go.
   if (pet.endedKind != CER_NONE && !partyPick && party.writable()) {
     // party first, then the box; only a full box makes it your choice
     if (!handoverStored) {
-      if (party.firstFree() >= 0) handoverStored = party.add(pet.endedMon);
+      if (party.firstFreeFollower() >= 0) handoverStored = party.addFollower(pet.endedMon);
       else if (party.boxFirstFree() >= 0) handoverStored = party.boxAdd(pet.endedMon);
     }
     if (handoverStored) {
@@ -1725,7 +1739,7 @@ void loop() {
         sfxPlay(SFX_MEDAL);
       }
     } else if (party.saveHealthy() && party.writable() &&
-               party.isFull() && party.boxFirstFree() < 0) {
+               party.followersFull() && party.boxFirstFree() < 0) {
       partyPick = true;
       partyOpen = true;
       menuOpen = false;
@@ -2087,7 +2101,7 @@ void handleSerial() {
     // FOCUS <slot>: swap the creature on the main screen with a party slot,
     // which is the console half of the MAKE ACTIVE button.
     int s = -1;
-    if (sscanf(line.c_str() + 6, "%d", &s) == 1 && s >= 0 && s < PARTY_SLOTS &&
+    if (sscanf(line.c_str() + 6, "%d", &s) == 1 && s >= 0 && s < PARTY_FOLLOWERS &&
         !party.slots[s].empty()) {
       if (focusSwap((uint8_t)s))
         Serial.printf("raising %s Lv.%u\n", DEX_TBL[pet.speciesId].name, pet.level());
@@ -2255,12 +2269,16 @@ void handleSerial() {
         m.level = 50;
         m.ivAtk = m.ivDef = m.ivSpe = m.ivHp = 20;
         m.trAtk = m.trDef = m.trSpe = 50;
-        Serial.println(party.add(m) ? "added" :
+        Serial.println(party.addFollower(m) ? "added" :
                        (party.saveHealthy() && party.writable() ? "party full" : "PARTY SAVE FAIL"));
       }
     }
-    Serial.printf("party %u/%u:", party.count(), PARTY_SLOTS);
-    for (int i = 0; i < PARTY_SLOTS; i++) {
+    Serial.printf("party %u/%u:", uiPartyTotalCount(), PARTY_SLOTS);
+    if (!pet.awaitingStarter()) {
+      if (pet.isEgg()) Serial.print(" EGG");
+      else Serial.printf(" %s%s(nv%u)*", DEX_TBL[pet.speciesId].name, pet.shiny ? "*" : "", pet.level());
+    }
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) {
       const PartyMon &m = party.slots[i];
       if (m.empty()) Serial.print(" -");
       else Serial.printf(" %s%s(nv%u)", DEX_TBL[m.dex].name, m.shiny ? "*" : "", m.level);
@@ -2974,10 +2992,20 @@ void partyTap(int16_t x, int16_t y) {
     sfxPlay(SFX_TAP);
     return;
   }
-  for (int i = 0; i < PARTY_SLOTS; i++) {
-    if (partySlotAt(x, y) != i) continue;
+  int ring = partySlotAt(x, y);
+  if (ring == 0) {
+    if (boxSel || partyPick) { sfxPlay(SFX_DENY); return; }
+    boxSwapFrom = 0;
+    partyOpen = false;
+    partyFromTeam = false;
+    if (!pet.isEgg()) { cardOpen = true; cardPage = 0; }
+    sfxPlay(SFX_TAP);
+    return;
+  }
+  if (ring > 0 && ring <= PARTY_FOLLOWERS) {
+    int i = ring - 1;
     if (boxSel) {                    // a box creature is waiting for a slot
-      if (!party.swapPartyBox(i, boxSel - 1)) { sfxPlay(SFX_DENY); return; }
+      if (!party.swapPartyBox((uint8_t)i, boxSel - 1)) { sfxPlay(SFX_DENY); return; }
       boxSel = 0;
       sfxPlay(SFX_MEDAL);
       return;
@@ -2989,14 +3017,14 @@ void partyTap(int16_t x, int16_t y) {
         sfxPlay(SFX_TAP);
         return;
       }
-      if (party.slots[i].empty()) { boxSwapFrom = i + 1; sfxPlay(SFX_TAP); return; }
-      partyDetail = i + 1;
-      boxSwapFrom = i + 1;           // armed, in case the box is opened next
+      if (party.slots[i].empty()) { boxSwapFrom = (uint8_t)(i + 1); sfxPlay(SFX_TAP); return; }
+      partyDetail = (uint8_t)(i + 1);
+      boxSwapFrom = (uint8_t)(i + 1);  // armed, in case the box is opened next
       sfxPlay(SFX_TAP);
       return;
     }
     if (!handoverStored) {
-      if (!party.replaceAt(i, pet.endedMon)) { sfxPlay(SFX_DENY); return; }
+      if (!party.replaceAt((uint8_t)i, pet.endedMon)) { sfxPlay(SFX_DENY); return; }
       handoverStored = true;
     }
     const PartyMon ended = pet.endedMon;
@@ -7310,16 +7338,18 @@ static void buildSquad(uint8_t maxLvl, uint8_t maxCount, uint16_t mask, bool exa
   if (maxCount > TRAINER_TEAM_MAX) maxCount = TRAINER_TEAM_MAX;
   for (uint8_t idx = 0; idx < squadOrderN && btlSquadN < maxCount; idx++) {
     uint8_t n = squadOrder[idx];
-    if (n > PARTY_SLOTS || !(mask & (1 << n)) || !pickExists(n)) continue;
+    if (n >= PICK_MAX_CANDS || !(mask & (1u << n)) || !pickExists(n)) continue;
     if (n == 0) {
       if (exactLvl && maxLvl) {
         combatantFromPetLevel(btlSquad[btlSquadN++], pet, maxLvl);
       } else {
-    combatantFromPet(btlSquad[btlSquadN++], pet, maxLvl);
+        combatantFromPet(btlSquad[btlSquadN++], pet, maxLvl);
       }
       btlPetIn = true;      // the training reward goes to whoever fought for it
     } else {
-      PartyMon m = party.slots[n - 1];
+      const PartyMon *src = pickStoredMon(n);
+      if (!src) continue;
+      PartyMon m = *src;
       if (exactLvl && maxLvl) {
         combatantFromPartyLevel(btlSquad[btlSquadN++], m, maxLvl);
       } else {
@@ -7720,7 +7750,7 @@ static bool wildStoreCaught() {
   // it in the CAUGHT Pokedex (and CAUGHT SHINY if shiny).
   if (!party.writable()) return false;
   bool stored = false;
-  if (party.firstFree() >= 0) stored = party.add(m);
+  if (party.firstFreeFollower() >= 0) stored = party.addFollower(m);
   else if (party.boxFirstFree() >= 0) stored = party.boxAdd(m);
   else {
     // Both full: hand it to the chooser the endings already own.
@@ -8663,7 +8693,7 @@ static void renderPlayerBadges() {
            pet.dexCountIn(DEXV_COMPLETE, false, 1, DEX_COUNT), DEX_COUNT);
   gfx->setCursor(CX - (int)strlen(l) * 6, 312);
   gfx->print(l);
-  snprintf(l, sizeof(l), T(S_PARTY_FMT), party.count());
+  snprintf(l, sizeof(l), T(S_PARTY_FMT), uiPartyTotalCount());
   gfx->setCursor(CX - (int)strlen(l) * 6, 338);
   gfx->print(l);
 }
@@ -9201,26 +9231,48 @@ void renderMemo() {
 // bringing the right type -- and the squad used to be simply whoever sat first
 // in the party.
 
-// candidate n: 0 = the live pet, 1..PARTY_SLOTS = banked members
+// First BOX_PER_PAGE (6) non-empty box slots in slot order -- identical to
+// what Box Page 1 (1/N) displays in default SLOT order, independent of any
+// temporary DEX/LVL view sort.
+int pickBox1Slot(uint8_t k) {
+  if (k >= PICK_BOX1_CANDS || !party.box.data()) return -1;
+  uint8_t seen = 0;
+  for (int i = 0; i < BOX_SLOTS; i++) {
+    if (party.box[i].empty()) continue;
+    if (seen == k) return i;
+    seen++;
+  }
+  return -1;
+}
+
+static const PartyMon *pickStoredMon(uint8_t n) {
+  if (n >= 1 && n <= PARTY_FOLLOWERS)
+    return party.slots[n - 1].empty() ? nullptr : &party.slots[n - 1];
+  if (n >= PICK_PARTY_CANDS && n < PICK_MAX_CANDS) {
+    int bi = pickBox1Slot((uint8_t)(n - PICK_PARTY_CANDS));
+    return bi >= 0 ? &party.box[bi] : nullptr;
+  }
+  return nullptr;
+}
+
+// candidate n: 0 = the live pet, 1..PARTY_FOLLOWERS = followers,
+// PICK_PARTY_CANDS..PICK_MAX_CANDS-1 = Box Page 1 ("Battle Box")
 bool pickExists(uint8_t n) {
   if (n == 0) return !pet.isEgg();
-  return n <= PARTY_SLOTS && !party.slots[n - 1].empty();
+  return pickStoredMon(n) != nullptr;
 }
 uint8_t pickChosen() {
   uint8_t c = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS; n++)
-    if (pickExists(n) && (squadMask & (1 << n))) c++;
+  for (uint8_t n = 0; n < PICK_MAX_CANDS; n++)
+    if (pickExists(n) && (squadMask & (1u << n))) c++;
   return c;
 }
 uint8_t pickCandidates() {
   uint8_t c = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS; n++)
+  for (uint8_t n = 0; n < PICK_MAX_CANDS; n++)
     if (pickExists(n)) c++;
   return c;
 }
-// Trims the selection to the first `cap` candidates. The default used to be
-// "everything", which with a live pet plus six banked is seven against a cap of
-// six -- so the screen opened already invalid.
 uint8_t pickOrderOf(uint8_t n) {
   for (uint8_t i = 0; i < squadOrderN; i++)
     if (squadOrder[i] == n) return (uint8_t)(i + 1);
@@ -9229,13 +9281,13 @@ uint8_t pickOrderOf(uint8_t n) {
 
 void syncSquadOrderFromMask(uint16_t mask) {
   uint8_t w = 0;
-  for (uint8_t i = 0; i < squadOrderN; i++) {
+  for (uint8_t i = 0; i < squadOrderN && w < PICK_MAX_CANDS; i++) {
     uint8_t n = squadOrder[i];
-    if (n <= PARTY_SLOTS && pickExists(n) && (mask & (1 << n)))
+    if (n < PICK_MAX_CANDS && pickExists(n) && (mask & (1u << n)))
       squadOrder[w++] = n;
   }
-  for (uint8_t n = 0; n <= PARTY_SLOTS && w <= PARTY_SLOTS; n++) {
-    if (!pickExists(n) || !(mask & (1 << n))) continue;
+  for (uint8_t n = 0; n < PICK_MAX_CANDS && w < PICK_MAX_CANDS; n++) {
+    if (!pickExists(n) || !(mask & (1u << n))) continue;
     bool present = false;
     for (uint8_t j = 0; j < w; j++) if (squadOrder[j] == n) { present = true; break; }
     if (!present) squadOrder[w++] = n;
@@ -9246,21 +9298,30 @@ void syncSquadOrderFromMask(uint16_t mask) {
 void pickDefault(uint8_t cap) {
   squadMask = 0;
   squadOrderN = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS && squadOrderN < cap; n++) {
+  // Default solely from the active party (0..PARTY_FOLLOWERS) up to cap.
+  for (uint8_t n = 0; n < PICK_PARTY_CANDS && squadOrderN < cap; n++) {
     if (!pickExists(n)) continue;
-    squadMask |= (1 << n);
+    squadMask |= (uint16_t)(1u << n);
     squadOrder[squadOrderN++] = n;
+  }
+  // Only fall back to Box Page 1 if the party has zero battle-ready members.
+  if (squadOrderN == 0) {
+    for (uint8_t n = PICK_PARTY_CANDS; n < PICK_MAX_CANDS && squadOrderN < cap; n++) {
+      if (!pickExists(n)) continue;
+      squadMask |= (uint16_t)(1u << n);
+      squadOrder[squadOrderN++] = n;
+    }
   }
 }
 
 static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl, bool exactLvl = false) {
-  bool on = (squadMask & (1 << n)) != 0;
+  bool on = (squadMask & (1u << n)) != 0;
   int16_t dex; uint16_t lvl; const char *nm; bool shiny;
   if (n == 0) {
     dex = pet.speciesId; lvl = pet.level(); shiny = pet.shiny;
     nm = pet.nick[0] ? pet.nick : DEX_TBL[dex].name;
   } else {
-    const PartyMon &m = party.slots[n - 1];
+    const PartyMon &m = *pickStoredMon(n);
     dex = m.dex; lvl = m.level; shiny = m.shiny;
     nm = m.nick[0] ? m.nick : DEX_TBL[dex].name;
   }
@@ -9274,7 +9335,11 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl, bool exactLvl 
   uiDrawTextLeft(x + 52, y + 8, 15, on ? 70 : 90, UIT_MICRO, UIT_MICRO, nm, ink);
   char l[16];
   snprintf(l, sizeof(l), "Lv.%u%s", (unsigned)lvl, shiny ? " *" : "");
-  uiDrawTextLeft(x + 52, y + 25, 14, 90, UIT_MICRO, UIT_MICRO, l, ink);
+  uiDrawTextLeft(x + 52, y + 25, 14, (n >= PICK_PARTY_CANDS) ? 62 : 90, UIT_MICRO, UIT_MICRO, l, ink);
+  if (n >= PICK_PARTY_CANDS) {
+    uiDrawTextRight(x + PICK_CELL_W - 6, y + 25, 14, 28, UIT_MICRO, UIT_MICRO,
+                    "B1", on ? UI_INK_SOFT : 0x8410);
+  }
   // its typing is the whole reason you are on this screen
   const DexEntry &d = DEX_TBL[dex];
   uint16_t tcol = on ? d.accent : 0x8410;
@@ -9333,7 +9398,7 @@ void renderPick() {
   gfx->print(sub);
 
   uint8_t seen = 0, drawn = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS; n++) {
+  for (uint8_t n = 0; n < PICK_MAX_CANDS; n++) {
     if (!pickExists(n)) continue;
     if (seen++ < pickPage * PICK_PER_PAGE) continue;
     if (drawn >= PICK_PER_PAGE) break;
@@ -9392,14 +9457,14 @@ void pickTap(int16_t x, int16_t y) {
     return;
   }
   uint8_t seen = 0, drawn = 0;
-  for (uint8_t n = 0; n <= PARTY_SLOTS; n++) {
+  for (uint8_t n = 0; n < PICK_MAX_CANDS; n++) {
     if (!pickExists(n)) continue;
     if (seen++ < pickPage * PICK_PER_PAGE) continue;
     if (drawn >= PICK_PER_PAGE) break;
     int cx0 = PICK_X(drawn), cy0 = PICK_Y(drawn);
     drawn++;
     if (x < cx0 || x > cx0 + PICK_CELL_W || y < cy0 || y > cy0 + PICK_CELL_H) continue;
-    squadMask ^= (1 << n);
+    squadMask ^= (uint16_t)(1u << n);
     syncSquadOrderFromMask(squadMask);
     sfxPlay(SFX_TAP);
     return;
@@ -10213,7 +10278,7 @@ void renderTeam() {
   if (party.box.data()) for (int i = 0; i < BOX_SLOTS; i++) if (!party.box[i].empty()) bCount++;
 
   char l0[20], l1[20], l2[20], l3[20];
-  snprintf(l0, sizeof(l0), "%u / %u", (unsigned)party.count(), (unsigned)PARTY_SLOTS);
+  snprintf(l0, sizeof(l0), "%u / %u", (unsigned)uiPartyTotalCount(), (unsigned)PARTY_SLOTS);
   snprintf(l1, sizeof(l1), "%d / %d", bCount, BOX_SLOTS);
   snprintf(l2, sizeof(l2), T(S_BADGES_FMT), pet.badgeCount(false));
   snprintf(l3, sizeof(l3), "%u", (unsigned)pet.streak);
@@ -11103,7 +11168,7 @@ static bool focusMonValid(const PartyMon &m) {
 }
 
 bool focusSwap(uint8_t slot) {
-  if (slot >= PARTY_SLOTS || !party.writable()) return false;
+  if (slot >= PARTY_FOLLOWERS || !party.writable()) return false;
   uint8_t pendingSlot; PartyMon pendingOut, pendingIn; bool pendingEgg; uint32_t pendingGen;
   if (party.focusPending(&pendingSlot, &pendingOut, &pendingEgg, &pendingIn, &pendingGen))
     return false;
@@ -11337,12 +11402,12 @@ bool startWildBattle(uint8_t region, bool hard) {
   wildCaught = false;
   wildDropN = 0;
 
-  uint8_t savedOrd[PARTY_SLOTS + 1];
+  uint8_t savedOrd[PICK_MAX_CANDS];
   memcpy(savedOrd, squadOrder, sizeof(savedOrd));
   uint8_t savedOrdN = squadOrderN;
-  for (uint8_t i = 0; i <= PARTY_SLOTS; i++) squadOrder[i] = i;
-  squadOrderN = PARTY_SLOTS + 1;
-  buildSquad(0, TRAINER_TEAM_MAX, 0xFFFF);
+  for (uint8_t i = 0; i < PICK_PARTY_CANDS; i++) squadOrder[i] = i;
+  squadOrderN = PICK_PARTY_CANDS;
+  buildSquad(0, TRAINER_TEAM_MAX, (uint16_t)((1u << PICK_PARTY_CANDS) - 1u));
   memcpy(squadOrder, savedOrd, sizeof(savedOrd));
   squadOrderN = savedOrdN;
   if (!btlSquadN) return false;
@@ -11520,7 +11585,7 @@ uint8_t boxPages() {
   const uint16_t maxPages = BOX_SLOTS / BOX_PER_PAGE;
   if (!party.box.data()) return 1;
   uint16_t c = party.boxCount();
-  bool needEmpty = boxSwapFrom > 0 && boxSwapFrom <= PARTY_SLOTS &&
+  bool needEmpty = boxSwapFrom > 0 && boxSwapFrom <= PARTY_FOLLOWERS &&
                    !party.slots[boxSwapFrom - 1].empty();
   uint16_t slotsShown = needEmpty ? (c < BOX_SLOTS ? (uint16_t)(c + 1) : (uint16_t)BOX_SLOTS)
                                   : (c ? c : 1);
@@ -11645,7 +11710,7 @@ void boxTap(int16_t x, int16_t y) {
   if (boxDetail) {
     if (releaseConfirm) { monSheetConfirmTap(x, y, true); return; }
     if (monSheetBtn(x, y, true)) {          // TO PARTY
-      int free = party.firstFree();
+      int free = party.firstFreeFollower();
       if (free < 0) {
         boxSel = boxDetail;
         boxDetail = 0;
@@ -11725,6 +11790,40 @@ void boxTap(int16_t x, int16_t y) {
 
 // ---------- party ----------
 
+uint8_t uiPartyTotalCount() {
+  uint8_t active = pet.awaitingStarter() ? 0 : 1;
+  return (uint8_t)(active + party.followerCount());
+}
+
+void drawActivePartySlot() {
+  int cx, cy;
+  partySlotPos(0, &cx, &cy);
+  const bool muted = (partyPick || boxSel);
+  gfx->fillCircle(cx, cy, PSLOT_R, muted ? UI_BG_DAY : UI_WHITE);
+  uint16_t ringCol = muted ? UI_TRACK : UI_BAR_OK;
+  gfx->drawCircle(cx, cy, PSLOT_R, ringCol);
+  gfx->drawCircle(cx, cy, PSLOT_R - 1, ringCol);
+  gfx->drawCircle(cx, cy, PSLOT_R - 2, UI_INK);
+  if (pet.isEgg()) {
+    drawMap(SPR_EGG, SPRITE_H, cx - 16, cy - 38, 1, false);
+    uiDrawTextCenter(cx, cy + 5, 14, 86, UIT_MICRO, UIT_MICRO, T(S_EGG_HDR), UI_INK);
+    uiDrawTextCenter(cx, cy + 19, 18, 84, UIT_TINY, UIT_MICRO, pet.regionName(), UI_INK_SOFT);
+    return;
+  }
+  const uint8_t *th = thumbs.get(pet.speciesId);
+  if (th) drawThumb(th, cx - 24, cy - 44, 1, false);
+  const DexEntry &d = DEX_TBL[pet.speciesId];
+  const char *nm = pet.nick[0] ? pet.nick : d.name;
+  int nmW = uiDrawTextCenter(cx - (pet.shiny ? 4 : 0), cy + 5, 14, pet.shiny ? 76 : 86,
+                             UIT_MICRO, UIT_MICRO, nm, d.accent);
+  if (pet.shiny) {
+    uiDrawTextLeft(cx - 4 + nmW / 2 + 2, cy + 5, 14, 10, UIT_MICRO, UIT_MICRO, "*", UI_BAR_WARN);
+  }
+  char lv[12];
+  snprintf(lv, sizeof(lv), T(S_LVL_FMT), (unsigned)pet.level());
+  uiDrawTextCenter(cx, cy + 19, 18, 84, UIT_SMALL, UIT_TINY, lv, UI_INK);
+}
+
 void drawPartySlot(int i, const PartyMon &m) {
   int cx, cy;
   partySlotPos(i, &cx, &cy);
@@ -11773,7 +11872,7 @@ void renderParty() {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
 
   char head[24];
-  snprintf(head, sizeof(head), T(S_PARTY_FMT), party.count());
+  snprintf(head, sizeof(head), T(S_PARTY_FMT), uiPartyTotalCount());
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(3);
   gfx->setCursor(CX - (int)strlen(head) * 9, 42);
@@ -11808,7 +11907,8 @@ void renderParty() {
     gfx->print(T(S_PARTY_FULL));
   }
 
-  for (int i = 0; i < PARTY_SLOTS; i++) drawPartySlot(i, party.slots[i]);
+  drawActivePartySlot();
+  for (int i = 0; i < PARTY_FOLLOWERS; i++) drawPartySlot(i + 1, party.slots[i]);
 
   // exit: an explicit button, always in the same place
   const char *ex = partyPick ? T(S_PARTY_LETGO) : T(S_CLOSE);

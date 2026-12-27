@@ -46,7 +46,8 @@ extern uint64_t confirmUntil;
 extern uint8_t dimStage;
 extern bool holdFired;
 extern Pet pet;
-extern bool partyOpen, boxOpen, movePickOpen, releaseConfirm, medalsOpen, evoPickOpen;
+extern bool partyOpen, boxOpen, movePickOpen, releaseConfirm, medalsOpen, evoPickOpen, cardOpen;
+extern uint8_t cardPage;
 extern uint8_t partyDetail, boxSwapFrom;
 extern uint16_t boxDetail, boxSel;
 extern uint8_t boxPage, boxSort;
@@ -123,7 +124,7 @@ int main(){
     party.slots[0]=mon(25,30,"PIKA");
     party.save();
     partyOpen=true;
-    partyTap(SLOT_X(0), SLOT_Y(0));      // open its sheet
+    partyTap(SLOT_X(1), SLOT_Y(1));      // open follower 0 sheet (ring 0 is active pet)
     ck(partyDetail==1, "tapping a party slot opens its sheet");
     ck(!releaseConfirm, "with no confirm up yet");
     partyTap(secondaryX, secondaryY);             // TO BOX
@@ -134,6 +135,69 @@ int main(){
     ck(party.count()==0 && party.boxCount()==1,
        "tapping a box slot moves the selected creature into storage");
     ck(party.box[0].dex==25, "without releasing it");
+  }
+
+  // ---- Ring 0 is the active companion/egg in the party of 6
+  {
+    clearAll();
+    cardOpen = false; cardPage = 2;
+    party.slots[0] = mon(25, 30, "PIKA");
+    party.save();
+    if (pet.isEgg()) pet.dbgHatchAs(6, false);
+    partyOpen = true;
+    partyTap(SLOT_X(0), SLOT_Y(0));
+    ck(!partyOpen && cardOpen && cardPage == 0,
+       "tapping active slot (ring 0) opens the active companion's stats card");
+    cardOpen = false;
+
+    pet.newEgg();
+    partyOpen = true;
+    partyTap(SLOT_X(0), SLOT_Y(0));
+    ck(!partyOpen && !cardOpen, "tapping egg slot (ring 0) returns to main screen without stats card");
+
+    partyOpen = true; boxSel = 1;
+    partyTap(SLOT_X(0), SLOT_Y(0));
+    ck(partyOpen && boxSel == 1, "active slot (ring 0) refuses box replacement swap");
+    boxSel = 0;
+
+    partyPick = true;
+    partyTap(SLOT_X(0), SLOT_Y(0));
+    ck(partyOpen && partyPick, "active slot (ring 0) refuses full-collection handover overwrite");
+    partyPick = false;
+    pet.dbgHatchAs(6, false);
+  }
+
+  // ---- Zero-data-loss overflow migration (legacy slots[5] -> gap / box / 1207-mon hold)
+  {
+    clearAll();
+    party.slots[1] = mon(25, 30, "F1");
+    party.slots[PARTY_FOLLOWERS] = mon(131, 45, "OLD5");
+    party.save();
+    ck(party.reconcileOverflowSlot(), "reconcileOverflowSlot compacts into open follower gap");
+    ck(party.slots[0].dex == 131 && party.slots[PARTY_FOLLOWERS].empty(),
+       "legacy slots[5] moves into slots[0] when a follower slot is open");
+
+    clearAll();
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) party.slots[i] = mon(10 + i, 30, "FOL");
+    party.slots[PARTY_FOLLOWERS] = mon(143, 50, "OLD5B");
+    party.save();
+    ck(party.reconcileOverflowSlot(), "reconcileOverflowSlot moves slots[5] into box when followers are full");
+    ck(party.followerCount() == PARTY_FOLLOWERS && party.slots[PARTY_FOLLOWERS].empty() &&
+       party.box[0].dex == 143,
+       "legacy slots[5] lands safely in box[0] with all 5 followers intact");
+
+    clearAll();
+    for (int i = 0; i < PARTY_FOLLOWERS; i++) party.slots[i] = mon(10 + i, 30, "FOL");
+    for (int i = 0; i < BOX_SLOTS; i++) party.box[i] = mon(1 + (i % 150), 20, "FULL");
+    party.slots[PARTY_FOLLOWERS] = mon(150, 70, "HOLD");
+    party.savePair();
+    ck(party.reconcileOverflowSlot(), "reconcileOverflowSlot holds slots[5] when all 1207 slots are full");
+    ck(party.slots[PARTY_FOLLOWERS].dex == 150 && party.boxCount() == BOX_SLOTS,
+       "extreme 1207-mon save loses zero creatures");
+    ck(party.boxReleaseAt(10), "releasing one box slot creates room");
+    ck(party.reconcileOverflowSlot(), "reconcileOverflowSlot retries once a box slot opens");
+    ck(party.slots[PARTY_FOLLOWERS].empty() && party.box[10].dex == 150,
+       "held slots[5] creature moves into freed box[10] with zero loss");
   }
 
   // ---- the box sheet
@@ -178,7 +242,7 @@ int main(){
   // ---- a full party still opens the box sheet before asking who steps out
   {
     clearAll();
-    for (int i=0;i<PARTY_SLOTS;i++) party.slots[i]=mon(10+i,30+i,"PARTY");
+    for (int i=0;i<PARTY_FOLLOWERS;i++) party.slots[i]=mon(10+i,30+i,"PARTY");
     party.box[0]=mon(143,40,"SNORLAX");
     party.save();
     party.boxSave();
@@ -190,7 +254,7 @@ int main(){
     ck(!boxOpen && boxDetail==0 && boxSel==1,
        "TO PARTY then opens the party replacement picker");
     int16_t oldPartyDex=party.slots[2].dex;
-    partyTap(SLOT_X(2), SLOT_Y(2));
+    partyTap(SLOT_X(3), SLOT_Y(3));
     ck(party.slots[2].dex==143 && party.box[0].dex==oldPartyDex,
        "choosing a party slot exchanges the two creatures");
     ck(boxSel==0, "and clears the pending replacement");
@@ -223,7 +287,7 @@ int main(){
        "retry withdraws the same high-index creature");
 
     clearAll();
-    for (int i=0;i<PARTY_SLOTS;i++) party.slots[i]=mon(10+i,30,"PARTY");
+    for (int i=0;i<PARTY_FOLLOWERS;i++) party.slots[i]=mon(10+i,30,"PARTY");
     party.box[last]=mon(143,40,"LAST");
     party.save();
     party.boxSave();
@@ -232,11 +296,11 @@ int main(){
     boxTap(primaryX, primaryY);
     ck(boxPage == 0 && boxSel == BOX_SLOTS, "the replacement picker retains a high box index");
     nvsFailWritesAfter(0);
-    partyTap(SLOT_X(2), SLOT_Y(2));
+    partyTap(SLOT_X(3), SLOT_Y(3));
     ck(boxSel == BOX_SLOTS && party.slots[2].dex == 12 && party.box[last].dex == 143,
        "failed replacement leaves both creatures and the pending selection");
     nvsResumeWrites();
-    partyTap(SLOT_X(2), SLOT_Y(2));
+    partyTap(SLOT_X(3), SLOT_Y(3));
     ck(!boxSel && party.slots[2].dex == 143 && party.box[last].dex == 12,
        "retry exchanges the selected high-index creature");
   }
@@ -251,7 +315,7 @@ int main(){
     partyOpen = true; boxOpen = true;
     ck(boxPages() == 1, "6 stored creatures browse on 1 page");
     boxOpen = false;
-    partyTap(SLOT_X(0), SLOT_Y(0));
+    partyTap(SLOT_X(1), SLOT_Y(1));
     partyTap(secondaryX, secondaryY);          // TO BOX
     ck(boxOpen && boxSwapFrom == 1 && boxPages() == 2,
        "TO BOX with 6 stored creatures opens a trailing deposit page");
@@ -361,7 +425,7 @@ int main(){
     if (!pet.isEgg()) { pet.newEgg(); }
     if (pet.awaitingStarter()) pet.chooseStarter(4);
     partyOpen = true;
-    partyTap(SLOT_X(0), SLOT_Y(0));
+    partyTap(SLOT_X(1), SLOT_Y(1));
     ck(partyDetail == 1, "the sheet opens with an egg waiting");
     partyTap(primaryX, primaryY);                // centre primary action
     ck(pet.speciesId == 3, "MAKE ACTIVE works when tapped at the panel centre");
@@ -408,7 +472,7 @@ int main(){
     ck(dimStage==0, "the panel is awake, so the gate is what is being tested");
     ck(!strcmp(SCREEN_NAME[uiCurrentScreen()],"party"), "and the party screen is up");
     confirmUntil=0; holdFired=false;
-    hold(SLOT_X(0), SLOT_Y(0), 3400);       // dead centre of party slot 0
+    hold(SLOT_X(1), SLOT_Y(1), 3400);       // dead centre of follower slot 0
     ck(confirmUntil==0, "holding a party slot does NOT open the release dialog");
     ck(partyDetail==0 || !holdFired, "and it was a hold, not a tap that opened a sheet");
 
