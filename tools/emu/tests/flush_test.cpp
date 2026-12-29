@@ -28,7 +28,8 @@ extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raid
 extern uint8_t townView;
 void startFishing();
 extern uint8_t cardPage;
-extern uint8_t partyDetail, boxDetail;
+extern uint8_t partyDetail;
+extern uint16_t boxDetail, boxMoveFrom, movePickBox;
 extern bool boxOpen, releaseConfirm;
 extern bool bagOpen;
 // The four minigames, the paged settings screen and the player's pages. The
@@ -55,7 +56,7 @@ static void clearAll(){
   bagOpen=false;
   gameOpen=sackOpen=spdOpen=memoOpen=jukeOpen=false;
   clockPage=0; playerPage=0; medalsPage=0; jukePage=0;
-  partyDetail=boxDetail=0;
+  partyDetail=boxDetail=boxMoveFrom=movePickBox=0;
 }
 static void check(const char *name){
   gfx->frameReady = false;
@@ -144,8 +145,10 @@ int main(){
   }
   clearAll(); partyOpen=true; partyDetail=1;                      check("partysheet");
   clearAll(); partyOpen=true; partyDetail=1; releaseConfirm=true;  check("partyconfirm");
+  clearAll(); partyOpen=true; boxOpen=true; boxMoveFrom=1;         check("boxswap");
   clearAll(); partyOpen=true; boxOpen=true; boxDetail=1;           check("boxsheet");
   clearAll(); partyOpen=true; boxOpen=true; boxDetail=1; releaseConfirm=true; check("boxconfirm");
+  clearAll(); partyOpen=true; boxOpen=true; boxDetail=1; movePickBox=1; movePickOpen=true; check("boxmovepick");
 
   // The transfer screen stands in for whatever was up while a pack streams in,
   // so it flushes and names itself like any other -- and never covers a fight.

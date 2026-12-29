@@ -558,6 +558,19 @@ bool Party::swapPartyBox(uint8_t partyIdx, uint16_t boxIdx) {
   return false;
 }
 
+bool Party::swapBoxBox(uint16_t boxIdxA, uint16_t boxIdxB) {
+  if (boxIdxA >= BOX_SLOTS || boxIdxB >= BOX_SLOTS || !box.data() || !ready) return false;
+  if (boxIdxA == boxIdxB) return true;
+  if (box[boxIdxA].empty() && box[boxIdxB].empty()) return false;
+  PartyMon t = box[boxIdxA];
+  box[boxIdxA] = box[boxIdxB];
+  box[boxIdxB] = t;
+  if (persist()) return true;
+  box[boxIdxB] = box[boxIdxA];
+  box[boxIdxA] = t;
+  return false;
+}
+
 uint8_t Party::count() const {
   uint8_t n = 0;
   for (auto &s : slots)

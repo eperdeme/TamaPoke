@@ -216,6 +216,7 @@ extern uint8_t playerPage, medalsPage;
 extern bool gymHard, pickOpen;
 extern uint8_t partyDetail;
 extern bool boxOpen; extern uint8_t boxSwapFrom;
+extern uint16_t boxDetail, boxMoveFrom;
 extern bool btlNewBadge; extern uint64_t btlWinUntil;
 extern uint8_t pickTrainer, pickPage;
 void pickDefault(uint8_t cap);
@@ -441,6 +442,25 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
       party.box[i]=m; }
     party.boxSave();
     partyOpen=true; boxOpen=true; boxSwapFrom=1;
+  }
+  else if (!strcmp(screen, "boxswap")) {
+    static const int b[]={6,65,68,143,12,131,94,25};
+    for(int i=0;i<8;i++){ PartyMon m; m.dex=b[i]; m.level=30+i*4;
+      m.ivAtk=m.ivDef=m.ivSpe=m.ivHp=20; m.shiny=(i==3);
+      party.box[i]=m; }
+    party.boxSave();
+    partyOpen=true; boxOpen=true; boxSwapFrom=0; boxMoveFrom=4;
+  }
+  else if (!strcmp(screen, "boxsheet")) {
+    Pet t; t.dbgHatchAs(445,false); t.ivAtk=31; t.ivDef=27; t.ivSpe=31; t.ivHp=29;
+    t.ageMinutes=57UL*MINUTES_PER_LEVEL; t.relearnFromLevel();
+    PartyMon m; m.dex=445; m.level=58;
+    m.ivAtk=31; m.ivDef=27; m.ivSpe=31; m.ivHp=29;
+    m.trAtk=64; m.trDef=80; m.trSpe=100;
+    for(int k=0;k<MOVE_SLOTS;k++) m.moves[k]=t.moves[k];
+    party.box[0]=m;
+    party.boxSave();
+    partyOpen=true; boxOpen=true; boxDetail=1;
   }
   else if (!strcmp(screen, "win")) {
     extern ItemKey btlWinItem;
