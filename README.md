@@ -297,6 +297,8 @@ brings ELECTIVIRE, MAGMORTAR and RHYPERIOR waiting on exactly the same thing.
   6 Pokémon from Box Page 1 (badged **B1**) as optional backup fighters while
   keeping your party selected by default.
   Rim-drag to turn a page (pages compact to your stored Pokémon and wrap 1 ↔ N, exposing a trailing deposit page whenever **TO BOX** is active); hold the Box's sort hub for one second to open large controls that jump ten pages at a time.
+- **Organising your Box.** Long-press any Pokémon in the Box to arm it (amber ring), then long-press or tap any other Box slot — on the same page or another page — to swap their spots directly and curate **Box Page 1** (**B1**). Long-press the armed Pokémon again or tap **Back** to cancel.
+- **Training progress & Box moves.** Both Party and Box detail sheets display each Pokémon's **TR** training progress alongside its stats (`ATK`, `DEF`, `SPD` out of its individual IV-capped ceiling). Tap any move row on a Party or Box detail sheet to change its moves directly without withdrawing it from storage.
 - **Choosing who you raise.** Tap a party slot and press **MAKE ACTIVE**. It is a
   true *exchange* — the creature on the main screen takes the slot the newcomer
   vacates — so it needs no free slot and nothing is ever lost. Both keep their
