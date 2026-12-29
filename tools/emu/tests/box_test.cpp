@@ -236,6 +236,61 @@ int main(){
     ck(all2, "and it is rewritten in the current layout, once");
   }
 
+  // ---- box-to-box swap (organising Box Page 1 / Battle Box directly)
+  {
+    nvs().clear();
+    collectionReset();
+    Party r;
+    r.begin();
+    for (int i = 0; i < PARTY_SLOTS; i++) r.slots[i] = PartyMon();
+    for (int i = 0; i < BOX_SLOTS; i++) r.box[i] = PartyMon();
+    r.box[1] = mk(6, 55);          // CHARIZARD in Box 1
+    r.box[45] = mk(445, 62);       // GARCHOMP on Page 8
+    r.box[2] = mk(25, 40);         // PIKACHU in Box 1
+    r.boxSave();
+
+    ck(!r.swapBoxBox(BOX_SLOTS, 0) && !r.swapBoxBox(0, BOX_SLOTS),
+       "swapBoxBox refuses out-of-bounds indices");
+    ck(!r.swapBoxBox(10, 11), "swapBoxBox refuses swapping two empty slots");
+    ck(r.swapBoxBox(1, 1) && r.box[1].dex == 6, "swapBoxBox self-swap is a safe no-op");
+
+    ck(r.swapBoxBox(1, 45), "swapBoxBox exchanges two occupied box slots");
+    ck(r.box[1].dex == 445 && r.box[45].dex == 6, "both creatures move to each other's slots");
+    ck(r.swapBoxBox(2, 10), "swapBoxBox moves an occupied slot into an empty slot");
+    ck(r.box[2].empty() && r.box[10].dex == 25, "source slot is emptied and target receives the creature");
+
+    Party q2;
+    q2.begin();
+    ck(q2.box[1].dex == 445 && q2.box[45].dex == 6 && q2.box[2].empty() && q2.box[10].dex == 25,
+       "box-to-box swap persists across a cold reload");
+
+    for (int cut = 0; cut <= 1; cut++) {
+      nvsFailWritesAfter(cut);
+      bool ok = q2.swapBoxBox(1, 45);
+      nvsResumeWrites();
+      if (!ok) {
+        ck(q2.box[1].dex == 445 && q2.box[45].dex == 6,
+           "failed swapBoxBox rolls back RAM cleanly");
+      }
+      Party loaded;
+      loaded.begin();
+      auto countBox = [&](int16_t dex) {
+        int n = 0;
+        for (int i = 0; i < BOX_SLOTS; i++) if (loaded.box[i].dex == dex) n++;
+        return n;
+      };
+      ck(countBox(445) == 1 && countBox(6) == 1,
+         "interrupted swapBoxBox never loses or duplicates either creature");
+      if (loaded.box[1].dex == 6) {
+        q2.box[1] = loaded.box[1];
+        q2.box[45] = loaded.box[45];
+      }
+      q2.box[1] = mk(445, 62);
+      q2.box[45] = mk(6, 55);
+      q2.boxSave();
+    }
+  }
+
   printf("%s\n", bad?"FAILURES":"all good");
   return bad?1:0;
 }

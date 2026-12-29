@@ -64,6 +64,7 @@ void onRim(int dir);
 void handleSerial();
 bool mainPetHold(int16_t x, int16_t y);
 bool boxHubHold(int16_t x, int16_t y);
+bool boxSlotHold(int16_t x, int16_t y);
 void leaveGame();
 void leaveSack();
 void leaveSpeed();
@@ -265,6 +266,7 @@ static int runSeed(uint32_t seed, int steps) {
     } else if (roll < 86) {
       (void)mainPetHold(233, 220);
       (void)boxHubHold(233, 224);
+      (void)boxSlotHold(345, 224);
     } else if (roll < 90) {
       setLang((Lang)(xorshift32(rng) % LANG_COUNT));
     } else if (roll < 95) {

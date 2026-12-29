@@ -49,7 +49,8 @@ extern Pet pet;
 extern bool partyOpen, boxOpen, movePickOpen, releaseConfirm, medalsOpen, evoPickOpen, cardOpen;
 extern uint8_t cardPage;
 extern uint8_t partyDetail, boxSwapFrom;
-extern uint16_t boxDetail, boxSel;
+extern uint16_t boxDetail, boxSel, boxMoveFrom, movePickBox;
+int pickBox1Slot(uint8_t k);
 extern uint8_t boxPage, boxSort;
 extern bool partyPick, handoverStored, boxJumpOpen;
 
@@ -104,7 +105,7 @@ static void clearAll(){
   partyOpen=boxOpen=movePickOpen=releaseConfirm=medalsOpen=evoPickOpen=false;
   partyPick=handoverStored=boxJumpOpen=false;
   boxPage=boxSort=0;
-  partyDetail=boxDetail=boxSwapFrom=boxSel=0;
+  partyDetail=boxDetail=boxSwapFrom=boxSel=boxMoveFrom=movePickBox=0;
 }
 
 int main(){
@@ -517,6 +518,119 @@ int main(){
     ck(boxOpen, "tapping the top dead space in the box no longer closes it (#24)");
     boxTap(233, 402);
     ck(!boxOpen, "tapping the bottom BACK label still closes the box");
+  }
+
+  // ---- Box long-press swap (including Slot 2 under uiOnRim right flank on multi-page Box)
+  {
+    clearAll();
+    for (int i = 0; i < 12; i++) {
+      party.box[i] = mon((int16_t)(10 + i), (uint16_t)(20 + i), i == 8 ? "FIGHTER" : "MON");
+    }
+    party.boxSave();
+    partyOpen = boxOpen = true;
+    tap(440, 440);
+    boxOpen = true;
+    boxPage = 0;
+    onRim(1);
+    ck(boxPage == 1, "multi-page Box advances to page 2 via rim");
+
+    // Slot 2's outer half sits inside uiOnRim()'s right flank (x - CX >= 145),
+    // where rimActive stays true until moved; hold must still fire!
+    hold(SLOT_X(2) + 38, SLOT_Y(2), 900);
+    ck(boxMoveFrom == 9 && boxDetail == 0 && boxOpen,
+       "long-pressing Slot 2 (outer right flank) on Box page 2 arms that creature for box swap");
+
+    // Holding the same slot again cancels.
+    hold(SLOT_X(2), SLOT_Y(2), 900);
+    ck(boxMoveFrom == 0, "long-pressing the armed box slot cancels the move");
+
+    // Re-arm page 2 slot 8 (visual slot 2), return to page 1 (Battle Box).
+    hold(SLOT_X(2), SLOT_Y(2), 900);
+    ck(boxMoveFrom == 9, "re-arming Slot 2 succeeds");
+    onRim(-1);
+    ck(boxPage == 0, "rim returns to Box page 1 while swap is armed");
+
+    // Failed write must preserve both slots and keep boxMoveFrom armed.
+    nvsFailWritesAfter(0);
+    hold(SLOT_X(1), SLOT_Y(1), 900);
+    nvsResumeWrites();
+    ck(boxMoveFrom == 9 && party.box[1].dex == 11 && party.box[8].dex == 18,
+       "failed box-to-box swap preserves both creatures and keeps source armed");
+
+    // Retry succeeds via long-press -> long-press, updating Battle Box (pickBox1Slot).
+    hold(SLOT_X(1), SLOT_Y(1), 900);
+    ck(boxMoveFrom == 0 && party.box[1].dex == 18 && party.box[8].dex == 11,
+       "long-press destination completes atomic swap between page 2 and Battle Box slot 1");
+    ck(pickBox1Slot(1) == 1 && party.box[pickBox1Slot(1)].dex == 18,
+       "Battle Box picker immediately sees the swapped-in fighter");
+
+    // Also test BSORT_LEVEL reset to BSORT_SLOT + single-tap completion + BACK cancel.
+    boxSort = 2;  // BSORT_LEVEL
+    hold(SLOT_X(0), SLOT_Y(0), 900);
+    ck(boxMoveFrom != 0, "long-press arms a slot while view is sorted");
+    if (boxMoveFrom > 0 && boxMoveFrom <= BOX_SLOTS) {
+      uint16_t srcIdx = (uint16_t)(boxMoveFrom - 1);
+      int16_t srcDex = party.box[srcIdx].dex;
+      boxTap(SLOT_X(2), SLOT_Y(2));
+      ck(boxMoveFrom == 0 && boxSort == 0,
+         "single-tap completes armed box swap and resets view sort to SLOT order");
+      bool landed = false;
+      for (int i = 0; i < 12; i++) if (party.box[i].dex == srcDex && i != (int)srcIdx) landed = true;
+      ck(landed, "swapped creature moved to its new box slot");
+    }
+
+    hold(SLOT_X(0), SLOT_Y(0), 900);
+    ck(boxMoveFrom != 0, "re-arm for BACK cancel check");
+    boxTap(233, 402);
+    ck(boxMoveFrom == 0 && boxOpen, "first BACK tap disarms box swap without closing Box");
+    boxTap(233, 402);
+    ck(!boxOpen, "second BACK tap closes Box");
+  }
+
+  // ---- Detail sheet training levels (TR) and direct Box move editing
+  {
+    clearAll();
+    Pet t; t.dbgHatchAs(6, false);
+    t.ageMinutes = 59UL * MINUTES_PER_LEVEL;
+    t.relearnFromLevel();
+    PartyMon b = mon(6, 60, "BLAZE");
+    b.ivAtk = b.ivDef = b.ivSpe = b.ivHp = 31;
+    b.trAtk = 45; b.trDef = 60; b.trSpe = 85;
+    for (int k = 0; k < MOVE_SLOTS; k++) b.moves[k] = t.moves[k];
+    party.box[0] = b;
+    party.boxSave();
+
+    partyOpen = boxOpen = true;
+    boxTap(SLOT_X(0), SLOT_Y(0));
+    ck(boxDetail == 1, "tapping boxed creature opens detail sheet");
+    render();
+    ck(gfx->hasDrawnText("TR") && gfx->hasDrawnText("45/100") && gfx->hasDrawnText("85/100"),
+       "detail sheet displays training levels against IV-capped ceilings");
+
+    onTap(233, 95);   // move row 0
+    ck(movePickOpen && movePickBox == 1 && movePickParty == 0,
+       "tapping a move row on the box sheet opens the box move picker");
+    uint8_t choices[64];
+    uint8_t nCh = learnableList(choices, sizeof(choices));
+    ck(nCh > 1, "box move picker offers learnable moves for the boxed creature");
+    party.box[0].moves[0] = choices[1];
+    party.boxSave();
+    uint8_t before[MOVE_SLOTS];
+    memcpy(before, party.box[0].moves, sizeof(before));
+
+    nvsFailWritesAfter(0);
+    onTap(233, 90);
+    ck(movePickOpen && movePickBox == 1 && !memcmp(before, party.box[0].moves, sizeof(before)),
+       "failed box move edit rolls back RAM and keeps picker open");
+
+    nvsResumeWrites();
+    onTap(233, 90);
+    ck(!movePickOpen && movePickBox == 0 && boxDetail == 1 && party.box[0].moves[0] == choices[0],
+       "retry commits box move edit and returns cleanly to box detail sheet");
+
+    Party reloaded;
+    reloaded.begin();
+    ck(reloaded.box[0].moves[0] == choices[0], "box move edit persists across a cold reload");
   }
 
   printf("%s\n", bad?"FAILURES":"all good");

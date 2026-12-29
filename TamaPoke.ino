@@ -372,6 +372,7 @@ bool boxOpen = false;
 uint8_t boxPage = 0;
 uint8_t boxSwapFrom = 0;   // party slot + 1, armed from the party side
 uint16_t boxSel = 0;       // box slot + 1, armed from the box side
+uint16_t boxMoveFrom = 0;  // box slot + 1, armed by long-pressing a box slot for box-to-box swap
 // How the box is ORDERED ON SCREEN. RAM only, like the Pokedex filter, and for a
 // stronger reason: see boxSlotFor(). Sorting the array itself would rewrite half
 // of a CRC'd checkpoint every time somebody glanced at the box.
@@ -466,6 +467,7 @@ bool trainOpen = false;
 bool movePickOpen = false;
 uint8_t movePickSlot = 0;   // which of the 4 slots is being replaced
 uint8_t movePickParty = 0;  // 0 = the live pet, else the party slot + 1
+uint16_t movePickBox = 0;   // 0 = not a box slot, else box slot + 1
 uint8_t movePickPage = 0;
 bool evoPickOpen = false;
 uint8_t evoPickPage = 0;
@@ -604,6 +606,9 @@ uint16_t boxSlotFor(uint16_t visual);
 uint8_t boxPages();
 uint8_t boxSyncPage();
 bool boxHubHold(int16_t x, int16_t y);
+bool boxSlotHold(int16_t x, int16_t y);
+int monSheetMoveAt(int16_t x, int16_t y);
+void drawPartySlot(int i, const PartyMon &m, bool selected);
 void boxJumpRect(int dir, int *x, int *y, int *w, int *h);
 const char *boxSortName();
 uint8_t galleryFilterCount();
@@ -802,6 +807,7 @@ uint8_t btlMyAct = 0;        // host: our own action, latched until theirs lands
 #define PDET_L_W 200
 #define PDET_R_X 282
 #define PDET_R_W 120
+#define PDET_MOVE_Y(i) (78 + (i) * 52)
 static_assert(PDET_L_X < 233 && 233 < PDET_L_X + PDET_L_W,
               "the panel centre must land on the sheet's PRIMARY button, not between the two");
 static_assert(PDET_R_X > PDET_L_X + PDET_L_W + 8,
@@ -2487,6 +2493,11 @@ void handleTouch() {
     if (!holdFired && !swallowGesture && !rimActive && millis() - tStart >= 1000 &&
         abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && boxHubHold(tX0, tY0))
       holdFired = true;
+    if (!holdFired && !swallowGesture && !rimMoved && millis() - tStart >= 700 &&
+        abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && boxSlotHold(tX0, tY0)) {
+      holdFired = true;
+      rimActive = false;
+    }
     if (!holdFired && !swallowGesture && !rimActive && millis() - tStart >= 900 &&
         abs(tXl - tX0) < 30 && abs(tYl - tY0) < 30 && mainPetHold(tX0, tY0))
       holdFired = true;
@@ -2540,13 +2551,14 @@ void onSwipeV(int dir) {
   if (trainOpen)    { if (back) trainOpen = false; return; }
   if (bagOpen)      { if (back) bagOpen = false; return; }
   if (evoPickOpen)  { if (back) evoPickOpen = false; return; }
-  if (movePickOpen) { if (back) movePickOpen = false; return; }
+  if (movePickOpen) { if (back) { movePickOpen = false; movePickBox = 0; } return; }
   if (boxOpen) {
     if (back) {
       if (boxJumpOpen) boxJumpOpen = false;
       else if (boxDetail) { boxDetail = 0; releaseConfirm = false; }
+      else if (boxMoveFrom) boxMoveFrom = 0;
       else {
-        boxOpen = false; boxSel = 0;
+        boxOpen = false; boxSel = 0; boxSwapFrom = 0;
         if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
       }
     }
@@ -2682,15 +2694,26 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   gfx->print(ty);
 
   for (int i = 0; i < MOVE_SLOTS; i++)
-    drawMoveRow(78 + i * 52, m.moves[i], false, m.dex);
+    drawMoveRow(PDET_MOVE_Y(i), m.moves[i], false, m.dex);
 
-  char st[40];
-  snprintf(st, sizeof(st), "ATK %u  DEF %u  SPD %u  HP %u",
-           party.atkOf(m), party.defOf(m), party.speOf(m), party.vitOf(m));
+  char st[44];
+  snprintf(st, sizeof(st), "%s %u  %s %u  %s %u  %s %u",
+           T(S_STAT_ATK), party.atkOf(m), T(S_STAT_DEF), party.defOf(m),
+           T(S_STAT_SPE), party.speOf(m), T(S_STAT_VIT), party.vitOf(m));
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(1);
-  gfx->setCursor(CX - (int)strlen(st) * 3, 300);
+  gfx->setCursor(CX - (int)strlen(st) * 3, 289);
   gfx->print(st);
+
+  char tr[48];
+  snprintf(tr, sizeof(tr), "TR  %s %u/%u  %s %u/%u  %s %u/%u",
+           T(S_STAT_ATK), (unsigned)m.trAtk, (unsigned)Pet::trMaxFor(m.ivAtk),
+           T(S_STAT_DEF), (unsigned)m.trDef, (unsigned)Pet::trMaxFor(m.ivDef),
+           T(S_STAT_SPE), (unsigned)m.trSpe, (unsigned)Pet::trMaxFor(m.ivSpe));
+  gfx->setTextColor(UI_INK_SOFT);
+  gfx->setTextSize(1);
+  gfx->setCursor(CX - (int)strlen(tr) * 3, 301);
+  gfx->print(tr);
 
   // Which creature you are RAISING is now a choice you can make at any time.
   // It is a true exchange -- the one on the main screen takes the slot this one
@@ -2721,7 +2744,7 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
     const char *why = fromBox ? T(S_PARTY_FULL) : T(S_FOCUS_NOW);
     gfx->setTextColor(UI_BAR_WARN);
     gfx->setTextSize(1);
-    gfx->setCursor(CX - (int)strlen(why) * 3, PDET_BTN_Y - 14);
+    gfx->setCursor(CX - (int)strlen(why) * 3, PDET_BTN_Y - 12);
     gfx->print(why);
   }
   gfx->setTextColor(UI_INK_SOFT);
@@ -2851,6 +2874,15 @@ bool monSheetBtn(int16_t x, int16_t y, bool left) {
   return x >= x0 && x <= x0 + w;
 }
 
+int monSheetMoveAt(int16_t x, int16_t y) {
+  if (x < 70 || x > 396) return -1;
+  for (int i = 0; i < MOVE_SLOTS; i++) {
+    int ry = PDET_MOVE_Y(i);
+    if (y >= ry && y <= ry + 50) return i;
+  }
+  return -1;
+}
+
 // YES / NO on the release confirm. Returns true when the tap was consumed. The
 // caller swallows everything else while it is up: a modal that leaks a miss
 // through to what is drawn underneath is precisely how an irreversible action
@@ -2869,6 +2901,7 @@ bool monSheetConfirmTap(int16_t x, int16_t y, bool fromBox) {
     // sides rather than leaving one pointing at a creature that is gone.
     boxSwapFrom = 0;
     boxSel = 0;
+    boxMoveFrom = 0;
     releaseConfirm = false;
     if (fromBox) boxSyncPage();
     sfxPlay(SFX_BYE);
@@ -2951,16 +2984,17 @@ void partyTap(int16_t x, int16_t y) {
     }
     if (monSheetBtn(x, y, false)) {          // TO BOX
       partyDetail = 0;
+      boxMoveFrom = 0;
       boxOpen = true;
       boxPage = 0;
       sfxPlay(SFX_TAP);
       return;
     }
-    for (int i = 0; i < MOVE_SLOTS; i++) {   // tap a move to change it
-      int ry = 78 + i * 52;
-      if (x < 70 || x > 396 || y < ry || y > ry + 50) continue;
+    int ms = monSheetMoveAt(x, y);
+    if (ms >= 0) {                           // tap a move to change it
       movePickParty = partyDetail;
-      movePickSlot = i;
+      movePickBox = 0;
+      movePickSlot = (uint8_t)ms;
       movePickPage = 0;
       movePickOpen = true;
       sfxPlay(SFX_TAP);
@@ -2977,6 +3011,7 @@ void partyTap(int16_t x, int16_t y) {
     boxOpen = true;                  // open the box, nothing picked yet
     boxPage = 0;
     boxSwapFrom = 0;
+    boxMoveFrom = 0;
     sfxPlay(SFX_TAP);
     return;
   }
@@ -3012,6 +3047,7 @@ void partyTap(int16_t x, int16_t y) {
     }
     if (!partyPick) {
       if (boxSwapFrom == i + 1) {    // tapped again: take it to the box
+        boxMoveFrom = 0;
         boxOpen = true;
         boxPage = 0;
         sfxPlay(SFX_TAP);
@@ -3080,10 +3116,12 @@ void onSwipe(int dir) {
   if (trainOpen) { trainOpen = false; return; }
   if (bagOpen) { bagOpen = false; return; }
   if (evoPickOpen) return;
-  if (movePickOpen) { movePickOpen = false; return; }
+  if (movePickOpen) { movePickOpen = false; movePickBox = 0; return; }
   if (boxOpen) {
     if (boxJumpOpen) { boxJumpOpen = false; return; }
-    boxOpen = false; boxSel = 0;
+    if (boxDetail) { boxDetail = 0; releaseConfirm = false; return; }
+    if (boxMoveFrom) { boxMoveFrom = 0; return; }
+    boxOpen = false; boxSel = 0; boxSwapFrom = 0;
     if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
     return;
   }
@@ -3322,6 +3360,13 @@ void onTap(int16_t x, int16_t y) {
     return;
   }
   if (movePickOpen) {
+    const bool forBox = (!movePickParty && movePickBox > 0);
+    if (forBox && (!party.box.data() || movePickBox > BOX_SLOTS || party.box[movePickBox - 1].empty())) {
+      movePickOpen = false;
+      movePickBox = 0;
+      sfxPlay(SFX_DENY);
+      return;
+    }
     uint8_t all[MOVE_COUNT];
     uint8_t n = learnableList(all, sizeof(all));
     for (uint8_t i = 0; i < MOVE_PICK_PER_PAGE; i++) {
@@ -3332,24 +3377,25 @@ void onTap(int16_t x, int16_t y) {
       sfxPlay(SFX_TAP);
       // Swapping for a move already in another slot would silently duplicate
       // it, so trade the two slots instead of overwriting.
-      if (movePickParty && !party.writable()) { sfxPlay(SFX_DENY); return; }
+      if ((movePickParty || forBox) && !party.writable()) { sfxPlay(SFX_DENY); return; }
       uint8_t *tgt = pickTargetMoves();
       uint8_t before[MOVE_SLOTS];
       memcpy(before, tgt, sizeof(before));
       for (int s = 0; s < MOVE_SLOTS; s++)
         if (tgt[s] == all[idx] && s != movePickSlot) tgt[s] = tgt[movePickSlot];
       tgt[movePickSlot] = all[idx];
-      if (movePickParty) {
-        if (!party.save()) {
+      if (movePickParty || forBox) {
+        if (!(forBox ? party.boxSave() : party.save())) {
           memcpy(tgt, before, sizeof(before));
           sfxPlay(SFX_DENY);
           return;
         }
       } else pet.saveNow();
       movePickOpen = false;
+      movePickBox = 0;
       return;
     }
-    if (y > 380) movePickOpen = false;   // only the bottom BACK band (#24)
+    if (y > 380) { movePickOpen = false; movePickBox = 0; }   // only the bottom BACK band (#24)
     return;
   }
   if (partyOpen) {
@@ -3392,6 +3438,7 @@ void onTap(int16_t x, int16_t y) {
         if (x < 70 || x > 396 || y < ry || y > ry + 50) continue;
         sfxPlay(SFX_TAP);
         movePickParty = 0;      // the live pet
+        movePickBox = 0;
         movePickSlot = i;
         movePickPage = 0;
         movePickOpen = true;
@@ -5231,6 +5278,10 @@ void uiTileGo(int i) {
   townOpen = arenaOpen = towerOpen = raidOpen = false;
   boxOpen = boxJumpOpen = false;
   boxFromTeam = partyFromTeam = false;
+  boxSwapFrom = 0;
+  boxSel = 0;
+  boxMoveFrom = 0;
+  movePickBox = 0;
   boxDetail = partyDetail = 0;
   galleryDetail = 0;
   switch (TILE[i].scr) {
@@ -5258,7 +5309,7 @@ static uint8_t *uiRimTarget(uint8_t *pages) {
     case SCR_PLAYER:  p = &playerPage;  n = PLAYER_PAGES; break;
     case SCR_MEDALS:  p = &medalsPage;  n = MEDALS_PAGES; break;
     case SCR_BOX:
-      if (!boxJumpOpen) { n = boxSyncPage(); p = &boxPage; }
+      if (!boxJumpOpen && !boxDetail) { n = boxSyncPage(); p = &boxPage; }
       break;
     case SCR_BAGSCR:  p = &bagPage;     n = bagPages(); break;
     case SCR_CARD:    p = &cardPage;    n = CARD_PAGES; break;
@@ -7110,14 +7161,24 @@ uint8_t learnableList(uint8_t *out, uint8_t max) {
     const PartyMon &m = party.slots[movePickParty - 1];
     return learnableFor(m.dex, (uint8_t)m.level, out, max);
   }
+  if (movePickBox && party.box.data() && movePickBox <= BOX_SLOTS && !party.box[movePickBox - 1].empty()) {
+    const PartyMon &m = party.box[movePickBox - 1];
+    return learnableFor(m.dex, (uint8_t)m.level, out, max);
+  }
   return pet.isEgg() ? 0 : learnableFor(pet.speciesId, pet.level(), out, max);
 }
 
 uint8_t *pickTargetMoves() {
-  return movePickParty ? party.slots[movePickParty - 1].moves : pet.moves;
+  if (movePickParty) return party.slots[movePickParty - 1].moves;
+  if (movePickBox && party.box.data() && movePickBox <= BOX_SLOTS && !party.box[movePickBox - 1].empty())
+    return party.box[movePickBox - 1].moves;
+  return pet.moves;
 }
 int16_t pickTargetDex() {
-  return movePickParty ? party.slots[movePickParty - 1].dex : pet.speciesId;
+  if (movePickParty) return party.slots[movePickParty - 1].dex;
+  if (movePickBox && party.box.data() && movePickBox <= BOX_SLOTS && !party.box[movePickBox - 1].empty())
+    return party.box[movePickBox - 1].dex;
+  return pet.speciesId;
 }
 
 void renderMovePick() {
@@ -10313,6 +10374,7 @@ void teamTap(int16_t x, int16_t y) {
       partyOpen = true; partyDetail = 0; boxOpen = false;
     } else if (i == 1) {
       boxFromTeam = true; partyFromTeam = false;
+      boxSwapFrom = 0; boxSel = 0; boxMoveFrom = 0;
       partyOpen = true; boxOpen = true; boxPage = 0; boxDetail = 0;
     } else if (i == 2) {
       playerFromTeam = true;
@@ -11585,8 +11647,10 @@ uint8_t boxPages() {
   const uint16_t maxPages = BOX_SLOTS / BOX_PER_PAGE;
   if (!party.box.data()) return 1;
   uint16_t c = party.boxCount();
-  bool needEmpty = boxSwapFrom > 0 && boxSwapFrom <= PARTY_FOLLOWERS &&
-                   !party.slots[boxSwapFrom - 1].empty();
+  bool needEmpty = (boxSwapFrom > 0 && boxSwapFrom <= PARTY_FOLLOWERS &&
+                    !party.slots[boxSwapFrom - 1].empty()) ||
+                   (boxMoveFrom > 0 && boxMoveFrom <= BOX_SLOTS &&
+                    !party.box[boxMoveFrom - 1].empty());
   uint16_t slotsShown = needEmpty ? (c < BOX_SLOTS ? (uint16_t)(c + 1) : (uint16_t)BOX_SLOTS)
                                   : (c ? c : 1);
   uint16_t pages = (slotsShown + BOX_PER_PAGE - 1) / BOX_PER_PAGE;
@@ -11613,6 +11677,51 @@ bool boxHubHold(int16_t x, int16_t y) {
   if (uiCurrentScreen() != SCR_BOX || boxDetail || boxJumpOpen ||
       movePickOpen || releaseConfirm || !partyHubAt(x, y)) return false;
   boxJumpOpen = true;
+  sfxPlay(SFX_TAP);
+  return true;
+}
+
+static bool completeBoxMoveAt(uint16_t idx) {
+  if (!boxMoveFrom || boxMoveFrom > BOX_SLOTS || idx >= BOX_SLOTS || !party.box.data())
+    return false;
+  uint16_t src = (uint16_t)(boxMoveFrom - 1);
+  if (src == idx) {
+    boxMoveFrom = 0;
+    sfxPlay(SFX_TAP);
+    return true;
+  }
+  if (party.box[src].empty()) {
+    boxMoveFrom = 0;
+    sfxPlay(SFX_DENY);
+    return true;
+  }
+  if (!party.swapBoxBox(src, idx)) {
+    sfxPlay(SFX_DENY);
+    return true;
+  }
+  boxMoveFrom = 0;
+  boxSort = BSORT_SLOT;
+  boxSyncPage();
+  sfxPlay(SFX_MEDAL);
+  return true;
+}
+
+bool boxSlotHold(int16_t x, int16_t y) {
+  if (uiCurrentScreen() != SCR_BOX || !party.box.data() || boxSwapFrom ||
+      boxDetail || boxJumpOpen || movePickOpen || releaseConfirm)
+    return false;
+  int s = partySlotAt(x, y);
+  if (s < 0 || s >= BOX_PER_PAGE) return false;
+  boxSyncPage();
+  uint16_t visual = (uint16_t)boxPage * BOX_PER_PAGE + (uint16_t)s;
+  if (visual >= BOX_SLOTS) return false;
+  uint16_t idx = boxSlotFor(visual);
+  if (boxMoveFrom) return completeBoxMoveAt(idx);
+  if (party.box[idx].empty()) {
+    sfxPlay(SFX_DENY);
+    return true;
+  }
+  boxMoveFrom = (uint16_t)(idx + 1);
   sfxPlay(SFX_TAP);
   return true;
 }
@@ -11655,9 +11764,18 @@ void renderBox() {
   }
   if (boxSwapFrom) {
     const PartyMon &p = party.slots[boxSwapFrom - 1];
-    char sub[40];
+    char sub[48];
     snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
              p.empty() ? "-" : (p.nick[0] ? p.nick : DEX_TBL[p.dex].name));
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(1);
+    gfx->setCursor(CX - (int)strlen(sub) * 3, PSLOT_PROMPT_Y);
+    gfx->print(sub);
+  } else if (boxMoveFrom && boxMoveFrom <= BOX_SLOTS && !party.box[boxMoveFrom - 1].empty()) {
+    const PartyMon &b = party.box[boxMoveFrom - 1];
+    char sub[48];
+    snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
+             b.nick[0] ? b.nick : DEX_TBL[b.dex].name);
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(sub) * 3, PSLOT_PROMPT_Y);
@@ -11666,7 +11784,8 @@ void renderBox() {
   for (uint8_t i = 0; party.box.data() && i < BOX_PER_PAGE; i++) {
     uint16_t visual = (uint16_t)boxPage * BOX_PER_PAGE + i;
     if (visual >= BOX_SLOTS) break;
-    drawPartySlot(i, party.box[boxSlotFor(visual)]);
+    uint16_t idx = boxSlotFor(visual);
+    drawPartySlot(i, party.box[idx], boxMoveFrom == idx + 1);
   }
   {
     // The hub carries the page AND the order, and tapping it cycles the order --
@@ -11676,7 +11795,7 @@ void renderBox() {
     char pg[12];
     snprintf(pg, sizeof(pg), "%u/%u", (unsigned)(boxPage + 1),
              (unsigned)pages);
-    drawPartyHub(pg, boxSortName(), boxSwapFrom != 0);
+    drawPartyHub(pg, boxSortName(), boxSwapFrom != 0 || boxMoveFrom != 0);
   }
   gfx->setTextColor(UI_INK_SOFT);
   gfx->setTextSize(1);
@@ -11690,7 +11809,7 @@ void renderBox() {
 }
 
 void boxTap(int16_t x, int16_t y) {
-  if (!party.box.data()) { boxOpen = false; boxDetail = 0; sfxPlay(SFX_DENY); return; }
+  if (!party.box.data()) { boxOpen = false; boxDetail = 0; boxMoveFrom = 0; sfxPlay(SFX_DENY); return; }
   const uint8_t pages = boxSyncPage();
   if (boxJumpOpen) {
     for (int dir = -1; dir <= 1; dir += 2) {
@@ -11714,6 +11833,7 @@ void boxTap(int16_t x, int16_t y) {
       if (free < 0) {
         boxSel = boxDetail;
         boxDetail = 0;
+        boxMoveFrom = 0;
         boxOpen = false;
         sfxPlay(SFX_TAP);
         return;
@@ -11721,12 +11841,23 @@ void boxTap(int16_t x, int16_t y) {
       if (!party.swapPartyBox((uint8_t)free, boxDetail - 1)) { sfxPlay(SFX_DENY); return; }
       boxDetail = 0;
       boxSel = 0;
+      boxMoveFrom = 0;
       boxSyncPage();
       sfxPlay(SFX_MEDAL);
       return;
     }
     if (monSheetBtn(x, y, false)) {         // RELEASE -- ask first, always
       releaseConfirm = true;
+      sfxPlay(SFX_TAP);
+      return;
+    }
+    int ms = monSheetMoveAt(x, y);
+    if (ms >= 0) {                          // tap a move to change it
+      movePickParty = 0;
+      movePickBox = boxDetail;
+      movePickSlot = (uint8_t)ms;
+      movePickPage = 0;
+      movePickOpen = true;
       sfxPlay(SFX_TAP);
       return;
     }
@@ -11768,6 +11899,10 @@ void boxTap(int16_t x, int16_t y) {
       sfxPlay(SFX_MEDAL);
       return;
     }
+    if (boxMoveFrom) {
+      completeBoxMoveAt(idx);
+      return;
+    }
     // Otherwise open its SHEET. It used to go straight to the party, which is a
     // lot to happen from one tap and left nowhere to put RELEASE; the sheet
     // offers TO PARTY explicitly and shows what you are about to move.
@@ -11780,8 +11915,14 @@ void boxTap(int16_t x, int16_t y) {
   // Only the bottom BACK band closes: a slightly missed circle used to close
   // the box and lose your page (issue #24). Swipe down also goes back.
   if (y > 380) {
+    if (boxMoveFrom) {
+      boxMoveFrom = 0;
+      sfxPlay(SFX_TAP);
+      return;
+    }
     boxOpen = false;
     boxSwapFrom = 0;
+    boxMoveFrom = 0;
     boxDetail = 0;
     releaseConfirm = false;
     if (boxFromTeam) { partyOpen = false; teamOpen = true; boxFromTeam = false; }
@@ -11824,12 +11965,14 @@ void drawActivePartySlot() {
   uiDrawTextCenter(cx, cy + 19, 18, 84, UIT_SMALL, UIT_TINY, lv, UI_INK);
 }
 
-void drawPartySlot(int i, const PartyMon &m) {
+void drawPartySlot(int i, const PartyMon &m, bool selected) {
   int cx, cy;
   partySlotPos(i, &cx, &cy);
   gfx->fillCircle(cx, cy, PSLOT_R, m.empty() ? UI_TRACK : UI_WHITE);
-  gfx->drawCircle(cx, cy, PSLOT_R, UI_INK);
-  gfx->drawCircle(cx, cy, PSLOT_R - 1, UI_INK);
+  uint16_t ringCol = selected ? UI_BAR_WARN : UI_INK;
+  gfx->drawCircle(cx, cy, PSLOT_R, ringCol);
+  gfx->drawCircle(cx, cy, PSLOT_R - 1, ringCol);
+  if (selected) gfx->drawCircle(cx, cy, PSLOT_R - 2, UI_INK);
   if (m.empty()) {
     gfx->setTextColor(0x8410);
     gfx->setTextSize(2);
@@ -11908,7 +12051,8 @@ void renderParty() {
   }
 
   drawActivePartySlot();
-  for (int i = 0; i < PARTY_FOLLOWERS; i++) drawPartySlot(i + 1, party.slots[i]);
+  for (int i = 0; i < PARTY_FOLLOWERS; i++)
+    drawPartySlot(i + 1, party.slots[i], boxSwapFrom == i + 1);
 
   // exit: an explicit button, always in the same place
   const char *ex = partyPick ? T(S_PARTY_LETGO) : T(S_CLOSE);

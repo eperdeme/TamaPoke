@@ -188,6 +188,7 @@ public:
   // Swaps a party slot with a box slot. Either may be empty, so this doubles as
   // deposit and withdraw rather than needing three separate operations.
   bool swapPartyBox(uint8_t partyIdx, uint16_t boxIdx);
+  bool swapBoxBox(uint16_t boxIdxA, uint16_t boxIdxB);
 
   // ---- the focus swap's write-ahead journal -------------------------------
   // Exchanging the live creature with a party slot writes TWO records -- this

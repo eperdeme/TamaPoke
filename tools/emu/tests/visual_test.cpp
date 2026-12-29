@@ -49,7 +49,8 @@ extern bool partyOpen, partyPick, boxOpen, trainOpen, movePickOpen, evoPickOpen;
 extern bool gymOpen, gymPick, playerOpen, medalsOpen, exploreOpen, expedTab;
 extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen;
 extern bool battleOpen, btlNewBadge, pickOpen, bagOpen, jukeOpen, memoOpen, lanOpen;
-extern uint8_t menuPage, clockPage, cardPage, partyDetail, boxDetail, galleryFilter, galleryRegion;
+extern uint8_t menuPage, clockPage, cardPage, partyDetail, galleryFilter, galleryRegion;
+extern uint16_t boxDetail, boxMoveFrom, movePickBox;
 extern uint8_t townView, cafePage, playerPage, medalsPage, btlMenu, btlTrainGain, btlTrainWhich;
 extern uint8_t pickTrainer, pickPage, raidRegion, raidStage;
 extern uint16_t squadMask;
@@ -64,7 +65,8 @@ static void clearAll() {
   gymOpen = gymPick = playerOpen = medalsOpen = exploreOpen = expedTab = false;
   teamOpen = worldOpen = quickOpen = townOpen = arenaOpen = towerOpen = raidOpen = fishOpen = false;
   battleOpen = pickOpen = bagOpen = jukeOpen = memoOpen = lanOpen = false;
-  menuPage = clockPage = cardPage = partyDetail = boxDetail = 0;
+  menuPage = clockPage = cardPage = partyDetail = 0;
+  boxDetail = boxMoveFrom = movePickBox = 0;
   galleryFilter = galleryRegion = townView = cafePage = playerPage = medalsPage = btlMenu = 0;
   btlWinUntil = 0;
 }
@@ -96,6 +98,9 @@ static const ScreenCase SCREENS[] = {
   { "party", []() { partyOpen = true; } },
   { "partysheet", []() { partyOpen = true; partyDetail = 1; } },
   { "box", []() { partyOpen = true; boxOpen = true; } },
+  { "boxswap", []() { partyOpen = true; boxOpen = true; boxMoveFrom = 1; } },
+  { "boxsheet", []() { partyOpen = true; boxOpen = true; boxDetail = 1; } },
+  { "boxmovepick", []() { partyOpen = true; boxOpen = true; boxDetail = 1; movePickBox = 1; movePickOpen = true; } },
   { "gallery_all", []() { galleryOpen = true; galleryDirty = true; galleryFilter = 0; } },
   { "gallery_hatched", []() { galleryOpen = true; galleryDirty = true; galleryFilter = 1; } },
   { "gallery_caught", []() { galleryOpen = true; galleryDirty = true; galleryFilter = 2; } },
