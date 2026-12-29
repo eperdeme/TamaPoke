@@ -588,6 +588,18 @@ static int shotMode(const char *screen, const char *out, int lvl, int iv, int de
     raidRegion = 0; raidStage = 1; gWorld.raidWins = 3;
     raidOpen = true;
   }
+  else if (!strcmp(screen, "retire")) {
+    extern uint8_t choiceKind;
+    extern uint64_t choiceUntil;
+    choiceKind = 3;
+    choiceUntil = deadlineIn(12000);
+  }
+  else if (!strcmp(screen, "sack")) {
+    void startSack();
+    extern uint16_t sackHits;
+    startSack();
+    sackHits = 24;
+  }
   else if (strcmp(screen, "main") && strcmp(screen, "region") &&
            strcmp(screen, "starter") && strcmp(screen, "starterj") && strcmp(screen, "egg")) {
     fprintf(stderr, "unknown screenshot: %s\n", screen);
