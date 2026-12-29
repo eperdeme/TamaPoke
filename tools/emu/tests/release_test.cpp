@@ -511,6 +511,24 @@ int main(){
     pet.toggleLight();
     confirmUntil=0;
 
+    // MENU -> RETIRE opens the retire dialog (choiceKind 3), which states the
+    // cost and goes through startRetire(). It regressed to the old release
+    // prompt (confirmUntil), which banked an early retire for nothing.
+    {
+      extern bool menuOpen; extern uint8_t menuPage, choiceKind;
+      void uiMenuRowRect(int slot, int *x, int *y, int *w, int *h);
+      clearAll();
+      choiceKind = 0; confirmUntil = 0;
+      ck(pet.canRetireNow(), "the companion can be retired, so the row is live");
+      menuOpen = true; menuPage = 1;
+      int rx, ry, rw, rh;
+      uiMenuRowRect(3, &rx, &ry, &rw, &rh);      // MENU_RETIRE: page 1, slot 3
+      onTap(rx + rw / 2, ry + rh / 2);
+      ck(choiceKind == 3 && confirmUntil == 0,
+         "MENU -> RETIRE opens the retire dialog, not the old release prompt");
+      choiceKind = 0;
+    }
+
     // A slight mis-tap in dead space must not close the box or a detail sheet (#24).
     partyOpen=boxOpen=true;
     boxTap(233, 40);

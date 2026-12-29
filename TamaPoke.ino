@@ -5822,10 +5822,25 @@ void render() {
     gfx->fillRect(0, 312, 466, 154, gNight ? UI_BG_NIGHT : UI_BG_DAY);
     drawBars();
     drawButtons();
-    if (pet.wantEvolveButton()) drawEvolveButton();        // CTA rojo: evolucionar
-    else if (pet.canRunawayNow()) drawRunawayButton();     // CTA sombrio: escapada (abandono)
-    else if (pet.wantFarewellButton()) drawFarewellButton();  // CTA dorado: despedida
-    else drawCelebration();
+    // Expire main-screen popups/toasts before deciding whether to draw the
+    // mid-screen CTA/celebration band, so an expired overlay never hides a CTA.
+    if (feedMenuUntil && !deadlinePending(feedMenuUntil)) feedMenuUntil = 0;
+    if (confirmUntil && !deadlinePending(confirmUntil)) confirmUntil = 0;
+    if (choiceKind && !deadlinePending(choiceUntil)) {
+      if (choiceKind == 2) pet.declineFarewell();
+      choiceKind = 0;
+    }
+    if (partyBannerUntil && !deadlinePending(partyBannerUntil)) partyBannerUntil = 0;
+
+    // A modal dialog or popup/toast covers this band, so the CTA under it is
+    // not drawn: a long name's button text is wider than the dialog and would
+    // show through it.
+    if (!choiceKind && !confirmUntil && !feedMenuUntil && !partyBannerUntil) {
+      if (pet.wantEvolveButton()) drawEvolveButton();        // CTA rojo: evolucionar
+      else if (pet.canRunawayNow()) drawRunawayButton();     // CTA sombrio: escapada (abandono)
+      else if (pet.wantFarewellButton()) drawFarewellButton();  // CTA dorado: despedida
+      else drawCelebration();
+    }
   }
 
   if (pet.sleeping) {
@@ -5835,67 +5850,54 @@ void render() {
     gfx->print("Zz");
   }
 
-  // selector de comida
-  if (feedMenuUntil) {
-    if (!deadlinePending(feedMenuUntil)) {
-      feedMenuUntil = 0;
-    } else {
-      gfx->fillRoundRect(FEED_MENU_X, FEED_MENU_Y, FEED_MENU_W, FEED_MENU_H, 14, UI_WHITE);
-      gfx->drawRoundRect(FEED_MENU_X, FEED_MENU_Y, FEED_MENU_W, FEED_MENU_H, 14, inkColor());
-      drawMap(SPR_ICON_FOOD, 16, FEED_MENU_X + 9, FEED_MENU_Y + 8, 3, false);
-      drawMap(SPR_ICON_BERRY_B, 16, FEED_MENU_X + 75, FEED_MENU_Y + 8, 3, false);
-      drawMap(SPR_ICON_BERRY_G, 16, FEED_MENU_X + 141, FEED_MENU_Y + 8, 3, false);
-      drawMap(SPR_ICON_CANDY, 16, FEED_MENU_X + 207, FEED_MENU_Y + 8, 3, false);
-    }
+  // Expire overlays on the egg path too, then draw at most one in onTap()'s
+  // modal priority order so two popups/toasts never paint on top of each other.
+  if (feedMenuUntil && !deadlinePending(feedMenuUntil)) feedMenuUntil = 0;
+  if (confirmUntil && !deadlinePending(confirmUntil)) confirmUntil = 0;
+  if (choiceKind && !deadlinePending(choiceUntil)) {
+    if (choiceKind == 2) pet.declineFarewell();
+    choiceKind = 0;
   }
+  if (partyBannerUntil && !deadlinePending(partyBannerUntil)) partyBannerUntil = 0;
 
-  // dialogo "soltar?" (pulsacion larga sobre el bicho)
-  if (confirmUntil) {
-    if (!deadlinePending(confirmUntil)) {
-      confirmUntil = 0;
-    } else {
-      gfx->fillRoundRect(94, 168, 278, 152, 16, UI_WHITE);
-      gfx->drawRoundRect(94, 168, 278, 152, 16, UI_INK);
-      char q[28];
-      snprintf(q, sizeof(q), T(S_RELEASE_FMT), DEX_TBL[pet.speciesId].name);
-      gfx->setTextColor(UI_INK);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - strlen(q) * 6, 196);
-      gfx->print(q);
-      gfx->fillRoundRect(118, 252, 100, 52, 12, UI_BAR_OK);
-      gfx->setTextColor(UI_WHITE);
-      gfx->setCursor(118 + (100 - (int)strlen(T(S_YES)) * 12) / 2, 270);
-      gfx->print(T(S_YES));
-      gfx->fillRoundRect(248, 252, 100, 52, 12, UI_BAR_BAD);
-      gfx->setCursor(248 + (100 - (int)strlen(T(S_NO)) * 12) / 2, 270);
-      gfx->print(T(S_NO));
-    }
-  }
-
-  // dialogo de decision (evolucionar/mantener, despedirse/quedaros)
   if (choiceKind) {
-    if (!deadlinePending(choiceUntil)) {
-      if (choiceKind == 2) pet.declineFarewell();
-      choiceKind = 0;
-    } else {
-      drawChoiceDialog();
-    }
-  }
-
-  // "<name> joined the party!" after a farewell or release
-  if (partyBannerUntil) {
-    if (!deadlinePending(partyBannerUntil)) {
-      partyBannerUntil = 0;
-    } else {
-      char b[40];
-      snprintf(b, sizeof(b), T(S_PARTY_JOINED), partyBannerName);
-      gfx->fillRoundRect(53, 176, 360, 74, 16, UI_BAR_OK);
-      gfx->drawRoundRect(53, 176, 360, 74, 16, UI_INK);
-      gfx->setTextColor(UI_WHITE);
-      gfx->setTextSize(2);
-      gfx->setCursor(CX - (int)strlen(b) * 6, 206);
-      gfx->print(b);
-    }
+    // dialogo de decision (evolucionar/mantener, despedirse/quedaros)
+    drawChoiceDialog();
+  } else if (confirmUntil) {
+    // dialogo "soltar?" (pulsacion larga sobre el bicho)
+    gfx->fillRoundRect(94, 168, 278, 152, 16, UI_WHITE);
+    gfx->drawRoundRect(94, 168, 278, 152, 16, UI_INK);
+    char q[28];
+    snprintf(q, sizeof(q), T(S_RELEASE_FMT), DEX_TBL[pet.speciesId].name);
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - strlen(q) * 6, 196);
+    gfx->print(q);
+    gfx->fillRoundRect(118, 252, 100, 52, 12, UI_BAR_OK);
+    gfx->setTextColor(UI_WHITE);
+    gfx->setCursor(118 + (100 - (int)strlen(T(S_YES)) * 12) / 2, 270);
+    gfx->print(T(S_YES));
+    gfx->fillRoundRect(248, 252, 100, 52, 12, UI_BAR_BAD);
+    gfx->setCursor(248 + (100 - (int)strlen(T(S_NO)) * 12) / 2, 270);
+    gfx->print(T(S_NO));
+  } else if (feedMenuUntil) {
+    // selector de comida
+    gfx->fillRoundRect(FEED_MENU_X, FEED_MENU_Y, FEED_MENU_W, FEED_MENU_H, 14, UI_WHITE);
+    gfx->drawRoundRect(FEED_MENU_X, FEED_MENU_Y, FEED_MENU_W, FEED_MENU_H, 14, inkColor());
+    drawMap(SPR_ICON_FOOD, 16, FEED_MENU_X + 9, FEED_MENU_Y + 8, 3, false);
+    drawMap(SPR_ICON_BERRY_B, 16, FEED_MENU_X + 75, FEED_MENU_Y + 8, 3, false);
+    drawMap(SPR_ICON_BERRY_G, 16, FEED_MENU_X + 141, FEED_MENU_Y + 8, 3, false);
+    drawMap(SPR_ICON_CANDY, 16, FEED_MENU_X + 207, FEED_MENU_Y + 8, 3, false);
+  } else if (partyBannerUntil) {
+    // "<name> joined the party!" after a farewell or release
+    char b[40];
+    snprintf(b, sizeof(b), T(S_PARTY_JOINED), partyBannerName);
+    gfx->fillRoundRect(53, 176, 360, 74, 16, UI_BAR_OK);
+    gfx->drawRoundRect(53, 176, 360, 74, 16, UI_INK);
+    gfx->setTextColor(UI_WHITE);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(b) * 6, 206);
+    gfx->print(b);
   }
 
   uiChrome();
@@ -6097,7 +6099,8 @@ void renderSack() {
   snprintf(buf, sizeof(buf), "%u", sackHits);
   gfx->setTextColor(ink);
   gfx->setTextSize(6);
-  gfx->setCursor(CX - strlen(buf) * 18, 268);
+  // 252, not 268: the Fredoka HUGE tier is 65 px tall and reached into the prompt.
+  gfx->setCursor(CX - strlen(buf) * 18, 252);
   gfx->print(buf);
 
   gfx->setTextSize(2);
@@ -6587,6 +6590,7 @@ void renderGameOptions() {
   gfx->setTextSize(3);
   gfx->setCursor(CX - (int)strlen(T(S_GAME_TITLE)) * 9, 30);
   gfx->print(T(S_GAME_TITLE));
+  if (resetConfirm) return;
   drawGameRow(0, T(S_LEVEL_SPEED_FMT), gLevelMins, LEVEL_SPEED_MIN, LEVEL_SPEED_MAX);
   drawGameRow(1, T(S_FAREWELL_LVL), gFarewellLevel, FAREWELL_LVL_MIN, FAREWELL_LVL_MAX);
   char span[24], life[40];
@@ -10172,7 +10176,17 @@ void menuTap(int16_t x, int16_t y) {
       case MENU_MEDALS: medalsPage = 0; medalsOpen = true; break;
       case MENU_TOWN:   townView = 0; townOpen = true; break;
       case MENU_SETTINGS: openClock(); break;
-      case MENU_RETIRE: confirmUntil = deadlineIn(10000); break;
+      // The RETIRE dialog (choiceKind 3), which states the cost and calls
+      // startRetire(). It briefly opened the old long-press release prompt
+      // instead, which banked an early retire for free and drew its question
+      // straight over the farewell/runaway button text.
+      case MENU_RETIRE:
+        feedMenuUntil = 0;
+        partyBannerUntil = 0;
+        confirmUntil = 0;
+        choiceKind = 3;
+        choiceUntil = deadlineIn(12000);
+        break;
     }
     return;
   }
@@ -12389,17 +12403,18 @@ void drawConfirmPanel(const char *q, const char *sub1, const char *sub2,
   gfx->drawRoundRect(CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H, 16, UI_INK);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(q) * 6, 176);
+  // Two cost lines need the question lifted, or the first one sits inside it.
+  gfx->setCursor(CX - (int)strlen(q) * 6, (sub1 && sub2) ? 162 : 176);
   gfx->print(q);
   if (sub1 || sub2) {
     gfx->setTextSize(1);
     gfx->setTextColor(subCol);
     if (sub1) {
-      gfx->setCursor(CX - (int)strlen(sub1) * 3, sub2 ? 188 : 194);
+      gfx->setCursor(CX - (int)strlen(sub1) * 3, sub2 ? 184 : 194);
       gfx->print(sub1);
     }
     if (sub2) {
-      gfx->setCursor(CX - (int)strlen(sub2) * 3, 197);
+      gfx->setCursor(CX - (int)strlen(sub2) * 3, 195);
       gfx->print(sub2);
     }
     gfx->setTextSize(2);

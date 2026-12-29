@@ -208,7 +208,9 @@ run_one() {
     chaos_test)
       objs=()
       suite_sources+=("$EMU/sketch.cpp" "${CORE[@]}" "$ROOT/sdmon.cpp" "$EMU/host_impl.cpp" "$EMU/font.cpp" "$EMU/clock.cpp")
-      suite_flags+=(-g -fno-omit-frame-pointer -fsanitize=address,undefined)
+      # Deterministic clock: otherwise each forked seed starts from however much
+      # wall time the process had used, and a failing seed did not reproduce alone.
+      suite_flags+=(-g -fno-omit-frame-pointer -fsanitize=address,undefined -DTAMA_DETERMINISTIC_CLOCK)
       compile_timeout=240
       ;;
   esac

@@ -38,6 +38,7 @@ void openClock();
 void startTrainerBattle(uint8_t idx, bool hard);
 void startMemoGame();
 void leaveMemo();
+void startSack();
 void pickDefault(uint8_t cap);
 int uiSafeHalfWidth(int y);
 
@@ -57,6 +58,11 @@ extern uint64_t btlWinUntil;
 extern uint32_t btlWinCoins;
 extern ItemKey btlWinItem;
 extern bool pickHard;
+extern bool sackOpen;
+extern bool resetConfirm, releaseConfirm;
+extern uint8_t choiceKind;
+extern uint64_t choiceUntil, confirmUntil, partyBannerUntil;
+extern char partyBannerName[14];
 
 static void clearAll() {
   menuOpen = cardOpen = galleryOpen = galleryPick = clockOpen = kbOpen = false;
@@ -67,6 +73,10 @@ static void clearAll() {
   menuPage = clockPage = cardPage = partyDetail = boxDetail = 0;
   galleryFilter = galleryRegion = townView = cafePage = playerPage = medalsPage = btlMenu = 0;
   btlWinUntil = 0;
+  sackOpen = false;
+  resetConfirm = releaseConfirm = false;
+  choiceKind = 0; choiceUntil = 0; confirmUntil = 0; partyBannerUntil = 0;
+  pet.nick[0] = 0;
 }
 
 struct ScreenCase {
@@ -141,6 +151,29 @@ static const ScreenCase SCREENS[] = {
       btlTrainGain = 8; btlTrainWhich = 2; btlWinItem = IT_ULTRABALL; btlWinCoins = 90;
   } },
   { "quiz", []() { startMemoGame(); } },
+  // The nightly chaos fuzz found both of these: the early-retire question and
+  // its two cost lines collided, and the punching bag's hit counter reached
+  // into its own prompt.
+  { "retire_early", []() { choiceKind = 3; choiceUntil = deadlineIn(12000); } },
+  { "retire_over_farewell", []() {
+      // the widest CTA (an 11-char nickname) under the dialog that covers it
+      snprintf(pet.nick, sizeof(pet.nick), "%s", "WWWWWWWWWWW");
+      pet.ageMinutes = (uint32_t)gFarewellLevel * MINUTES_PER_LEVEL;
+      pet.fullness = pet.joy = pet.energy = pet.hygiene = 100;
+      while (pet.hasLearnOffer()) pet.declineLearn();
+      choiceKind = 3; choiceUntil = deadlineIn(12000);
+  } },
+  { "party_banner_over_farewell", []() {
+      snprintf(pet.nick, sizeof(pet.nick), "%s", "WWWWWWWWWWW");
+      pet.ageMinutes = (uint32_t)gFarewellLevel * MINUTES_PER_LEVEL;
+      pet.fullness = pet.joy = pet.energy = pet.hygiene = 100;
+      while (pet.hasLearnOffer()) pet.declineLearn();
+      snprintf(partyBannerName, sizeof(partyBannerName), "%s", "WWWWWWWWWWW");
+      partyBannerUntil = deadlineIn(3500);
+  } },
+  { "sack", []() { startSack(); } },
+  { "settings_reset_confirm", []() { openClock(); clockPage = 2; resetConfirm = true; } },
+  { "box_release_confirm", []() { partyOpen = true; boxOpen = true; boxDetail = 1; releaseConfirm = true; } },
 };
 
 int main() {
