@@ -962,8 +962,9 @@ only with 25+ registered.
 
 **Languages:** the UI ships in 7 languages — English (default), Spanish, French,
 German, Italian, Portuguese, Dutch — switchable from the settings screen (swipe down).
-Move names on cards, pickers and battle buttons follow that choice, as does the
-battle narration that names the move being used.
+Pokémon species names, move names, elemental types, and bag items all follow that
+choice across cards, pickers, Pokédex, bag, and battles (accent-stripped ASCII to
+match the firmware font).
 
 ## Backgrounds: biome + real time
 
@@ -979,12 +980,14 @@ beach, forest, volcano, mountain, snow, graveyard). Sleeping forces night.
 - `sdmon.h` / `sdmon.cpp` — TPK1 (animated) and TPK2 (PMD) sprites + thumbnails, and file reception over USB (PUT/LS)
 - `rtcbat.h` / `rtcbat.cpp` — PCF85063 RTC + AXP2101 PMU (battery, brightness, PWR button)
 - `audio.h` / `audio.cpp` — ES8311 + I2S + Game-Boy-style tone synth (non-blocking task)
-- `i18n.h` / `i18n.cpp` — the 7-language string tables
+- `i18n.h` / `i18n.cpp` — the 7-language string, type, and item tables plus display helpers
+- `species_names.h` — GENERATED (`gen_species_names.py`): Pokémon species names in all 7 languages
 - `move_names.h` — GENERATED (`gen_moves.py`): move display names in all 7 languages
 - `dex.h` — GENERATED (`gen_dex.py`): the species table, `DEX_COUNT` 1025
 - `species.h` — GENERATED (`sprites.py`): fallback sprites, UI icons, colours
 - `pin_config.h` — the board's official pins
 - `tools/` — pipeline: `dex_data.py` (data), `dex_stats.py`, `dex_types.py`, `gen_dex.py`,
+  `dex_species_names.py` / `gen_species_names.py` (localized species names),
   `dex_move_names.py` / `gen_moves.py` (localized moves),
   `sprites.py` (workshop), `pack_pmd.py` / `make_thumbs.py`
   (packers), `pack_bundle.py` (web bundle), `send_sd.py` (SD upload), `touch_log.py`

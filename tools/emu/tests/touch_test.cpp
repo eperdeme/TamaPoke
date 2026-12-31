@@ -865,7 +865,7 @@ int main(int argc, char **argv) {
         gfx->frameReady = false;
         renderWin();
         char wantItem[48], wantCoins[48];
-        snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+        snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemName(btlWinItem));
         snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
         if (!gfx->frameReady || !gfx->hasDrawnText(wantItem) || !gfx->hasDrawnText(wantCoins)) {
           printf("FAIL: renderWin() mode=%d lang=%d missing item or coins text\n", mode, l);
@@ -918,7 +918,7 @@ int main(int argc, char **argv) {
     }
     {
       char wantItem[48], wantCoins[48];
-      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemName(btlWinItem));
       snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
       bool sawItem = false, sawCoins = false;
       for (uint8_t i = 0; i < btlMsgCount; i++) {
@@ -962,7 +962,7 @@ int main(int argc, char **argv) {
     }
     {
       char wantItem[48], wantCoins[48];
-      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+      snprintf(wantItem, sizeof(wantItem), T(S_FOUND_ITEM), itemName(btlWinItem));
       snprintf(wantCoins, sizeof(wantCoins), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
       bool sawItem = false, sawCoins = false;
       for (uint8_t i = 0; i < btlMsgCount; i++) {

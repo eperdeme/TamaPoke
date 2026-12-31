@@ -20,6 +20,9 @@ void sfxPlay(uint8_t) {}
 #endif
 #include "i18n.h"
 #include "moves.h"
+#include "dex.h"
+#include "types.h"
+#include "items.h"
 #include <cstdio>
 #include <cstring>
 
@@ -60,7 +63,95 @@ int main() {
       bad++;
     }
   }
-  printf("%s: %d languages x %d strings + %d x %d move names\n",
-         bad ? "FAIL" : "PASS", LANG_COUNT, STR_COUNT, LANG_COUNT, MOVE_COUNT);
+  // Species names: all 7 languages x (DEX_COUNT + 1) entries
+  for (int l = 0; l < LANG_COUNT; l++) {
+    int diffs = 0;
+    setLang((Lang)l);
+    for (int d = 0; d <= DEX_COUNT; d++) {
+      const char *value = speciesName((int16_t)d);
+      if (!value || !value[0]) { printf("EMPTY SPECIES  %s dex %d\n", LANG[l], d); bad++; continue; }
+      for (const unsigned char *p = (const unsigned char *)value; *p; p++)
+        if (*p < 0x20 || *p > 0x7E) { printf("NON-ASCII SPECIES  %s dex %d: \"%s\"\n", LANG[l], d, value); bad++; break; }
+      if (strlen(value) > 19) { printf("LONG SPECIES  %s dex %d: \"%s\"\n", LANG[l], d, value); bad++; }
+      if (d >= 1 && strcmp(value, DEX_TBL[d].name)) diffs++;
+    }
+    if (l == LANG_EN && diffs) { printf("EN species names drifted from DEX_TBL (%d)\n", diffs); bad++; }
+    if ((l == LANG_FR || l == LANG_DE) && diffs < 800) {
+      printf("%s species table has too few localized names (%d)\n", LANG[l], diffs); bad++;
+    }
+    if ((l == LANG_ES || l == LANG_IT) && diffs < 15) {
+      printf("%s species table missing Paradox/Type:Null names (%d)\n", LANG[l], diffs); bad++;
+    }
+  }
+  struct SpeciesCheck { int16_t dex; Lang lang; const char *want; };
+  static const SpeciesCheck SP_CHECKS[] = {
+    { 1, LANG_FR, "BULBIZARRE" }, { 1, LANG_DE, "BISASAM" },
+    { 4, LANG_FR, "SALAMECHE" },  { 4, LANG_DE, "GLUMANDA" },
+    { 6, LANG_FR, "DRACAUFEU" },  { 6, LANG_DE, "GLURAK" },
+    { 29, LANG_ES, "NIDORAN H" }, { 29, LANG_FR, "NIDORAN F" }, { 29, LANG_DE, "NIDORAN W" },
+    { 133, LANG_FR, "EVOLI" },    { 133, LANG_DE, "EVOLI" },
+    { 772, LANG_ES, "CODIGO CERO" }, { 772, LANG_FR, "TYPE:0" },
+    { 772, LANG_IT, "TIPO ZERO" },   { 772, LANG_PT, "TIPO ZERO" },
+  };
+  for (const auto &sc : SP_CHECKS) {
+    setLang(sc.lang);
+    const char *got = speciesName(sc.dex);
+    if (strcmp(got, sc.want)) {
+      printf("SPECIES CHECK  %s #%d expected %s, got %s\n", LANG[sc.lang], sc.dex, sc.want, got);
+      bad++;
+    }
+  }
+  setLang(LANG_FR);
+  if (strcmp(speciesName(0), "?") || strcmp(speciesName(-1), "?") || strcmp(speciesName(DEX_COUNT + 1), "?")) {
+    printf("SPECIES BOUNDS check failed\n"); bad++;
+  }
+  if (strcmp(petDisplayName("COCO", 4), "COCO") || strcmp(petDisplayName("", 4), speciesName(4))) {
+    printf("petDisplayName check failed\n"); bad++;
+  }
+
+  // Type names: all 7 languages x TYPE_COUNT
+  static const char *const EN_TYPES[TYPE_COUNT] = {
+    "NORMAL", "FIRE", "WATER", "ELECTRIC", "GRASS", "ICE", "FIGHTING",
+    "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG", "ROCK", "GHOST",
+    "DRAGON", "DARK", "STEEL", "FAIRY",
+  };
+  for (int l = 0; l < LANG_COUNT; l++) {
+    int diffs = 0;
+    setLang((Lang)l);
+    for (int t = 0; t < TYPE_COUNT; t++) {
+      const char *value = typeName((uint8_t)t);
+      if (!value || !value[0]) { printf("EMPTY TYPE  %s index %d\n", LANG[l], t); bad++; continue; }
+      for (const unsigned char *p = (const unsigned char *)value; *p; p++)
+        if (*p < 0x20 || *p > 0x7E) { printf("NON-ASCII TYPE  %s index %d: \"%s\"\n", LANG[l], t, value); bad++; break; }
+      if (strlen(value) > 12) { printf("LONG TYPE  %s index %d: \"%s\"\n", LANG[l], t, value); bad++; }
+      if (strcmp(value, EN_TYPES[t])) diffs++;
+    }
+    if (l == LANG_EN && diffs) { printf("EN type names drifted (%d)\n", diffs); bad++; }
+    if (l != LANG_EN && diffs < 8) { printf("%s type table has too few localized names (%d)\n", LANG[l], diffs); bad++; }
+  }
+  if (strcmp(typeName(T_NONE), "?")) { printf("TYPE BOUNDS check failed\n"); bad++; }
+
+  // Item names: all 7 languages x ITEM_COUNT
+  for (int l = 0; l < LANG_COUNT; l++) {
+    int diffs = 0;
+    setLang((Lang)l);
+    for (int k = 0; k < ITEM_COUNT; k++) {
+      const char *value = itemName((uint8_t)k);
+      if (!value || !value[0]) { printf("EMPTY ITEM  %s index %d\n", LANG[l], k); bad++; continue; }
+      for (const unsigned char *p = (const unsigned char *)value; *p; p++)
+        if (*p < 0x20 || *p > 0x7E) { printf("NON-ASCII ITEM  %s index %d: \"%s\"\n", LANG[l], k, value); bad++; break; }
+      if (strlen(value) > 14) { printf("LONG ITEM  %s index %d: \"%s\"\n", LANG[l], k, value); bad++; }
+      if (k > ITEM_NONE && strcmp(value, ITEM_TBL[k].name)) diffs++;
+    }
+    if (l == LANG_EN && diffs) { printf("EN item names drifted from ITEM_TBL (%d)\n", diffs); bad++; }
+    if (l != LANG_EN && diffs < 4) { printf("%s item table has too few localized names (%d)\n", LANG[l], diffs); bad++; }
+  }
+  if (strcmp(itemName(ITEM_NONE), "-") || strcmp(itemName(255), "-")) {
+    printf("ITEM BOUNDS check failed\n"); bad++;
+  }
+
+  printf("%s: %d languages x %d strings + %d x %d move names + %d x %d species + %d x %d types + %d x %d items\n",
+         bad ? "FAIL" : "PASS", LANG_COUNT, STR_COUNT, LANG_COUNT, MOVE_COUNT,
+         LANG_COUNT, DEX_COUNT + 1, LANG_COUNT, TYPE_COUNT, LANG_COUNT, ITEM_COUNT);
   return bad ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "dex.h"
+#include "i18n.h"
 
 // Type effectiveness helpers. The chart itself (TYPE_FX) and the PkType enum
 // are generated into dex.h by tools/gen_dex.py from tools/dex_types.py.
@@ -30,16 +31,8 @@ static inline bool hasStab(int16_t dex, uint8_t moveType) {
   return DEX_TBL[dex].type1 == moveType || DEX_TBL[dex].type2 == moveType;
 }
 
-// Short display name for a type. English in every language, matching how the
-// species names in DEX_TBL are already English regardless of the UI language.
-static inline const char *typeName(uint8_t t) {
-  static const char *const N[TYPE_COUNT] = {
-    "NORMAL", "FIRE", "WATER", "ELECTRIC", "GRASS", "ICE", "FIGHTING",
-    "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG", "ROCK", "GHOST",
-    "DRAGON", "DARK", "STEEL", "FAIRY",
-  };
-  return (t < TYPE_COUNT) ? N[t] : "?";
-}
+// Short display name for a type. Declared in i18n.h and implemented in i18n.cpp
+// so type labels follow the active UI language (gLang).
 
 // One colour per type, for the chips on move rows and the battle grid. The move
 // list used to print the type as grey 6px text, which on a 466px round panel at

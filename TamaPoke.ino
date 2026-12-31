@@ -390,7 +390,7 @@ bool boxJumpOpen = false;
 bool releaseConfirm = false;
 #define BOX_PER_PAGE 6
 uint64_t partyBannerUntil = 0;   // "<name> joined the party!"
-char partyBannerName[14] = "";
+char partyBannerName[20] = "";
 // The party and box moved from a 2x3 grid to a RING; see partySlotPos(). A grid
 // on a circle spends its corners on glass that is not there -- the old 150x70
 // cells put the outer corners of the top and bottom rows within a few pixels of
@@ -1740,7 +1740,7 @@ void loop() {
       PartyMon ended = pet.endedMon;
       if (clearHandover()) {
         snprintf(partyBannerName, sizeof(partyBannerName), "%s",
-                 ended.nick[0] ? ended.nick : DEX_TBL[ended.dex].name);
+                 petDisplayName(ended.nick, ended.dex));
         partyBannerUntil = deadlineIn(3500);
         sfxPlay(SFX_MEDAL);
       }
@@ -2680,12 +2680,12 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   char head[36];
   snprintf(head, sizeof(head), "%s%s Lv.%u", m.shiny ? "*" : "",
-           m.nick[0] ? m.nick : d.name, (unsigned)m.level);
+           petDisplayName(m.nick, m.dex), (unsigned)m.level);
   gfx->setTextColor(d.accent);
   gfx->setTextSize(2);
   gfx->setCursor(CX - (int)strlen(head) * 6, 40);
   gfx->print(head);
-  char ty[24];
+  char ty[32];
   if (d.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(d.type1));
   else snprintf(ty, sizeof(ty), "%s/%s", typeName(d.type1), typeName(d.type2));
   gfx->setTextColor(UI_INK_SOFT);
@@ -2755,8 +2755,8 @@ void renderMonSheet(const PartyMon &m, bool fromBox) {
   // Asked before it happens, because nothing gets this creature back: it is not
   // a farewell, it does not join anything, and there is no undo.
   if (releaseConfirm) {
-    char q[40];
-    snprintf(q, sizeof(q), T(S_RELEASE_FMT), m.nick[0] ? m.nick : d.name);
+    char q[48];
+    snprintf(q, sizeof(q), T(S_RELEASE_FMT), petDisplayName(m.nick, m.dex));
     drawConfirmPanel(q, T(S_RELEASE_GONE), nullptr, UI_BAR_BAD,
                      T(S_RELEASE_BTN), UI_BAR_BAD, UI_WHITE,
                      T(S_NO), UI_TRACK, UI_INK);
@@ -3066,7 +3066,7 @@ void partyTap(int16_t x, int16_t y) {
     const PartyMon ended = pet.endedMon;
     if (!clearHandover()) { sfxPlay(SFX_DENY); return; }
     snprintf(partyBannerName, sizeof(partyBannerName), "%s",
-             ended.nick[0] ? ended.nick : DEX_TBL[ended.dex].name);
+             petDisplayName(ended.nick, ended.dex));
     partyBannerUntil = deadlineIn(3500);
     partyPick = false;
     partyOpen = false;
@@ -5162,7 +5162,7 @@ void renderStarterSelect() {
     gfx->drawRoundRect(70, ry, 326, STARTER_ROW_H, 14, de.accent);
     const uint8_t *th = thumbs.get(d);     // miniatura del inicial (si la SD esta lista)
     if (th) drawThumb(th, 76, ry - 5, 3, false);
-    uiDrawTextLeft(178, ry, STARTER_ROW_H, 204, UIT_MID, UIT_SMALL, de.name, UI_INK);
+    uiDrawTextLeft(178, ry, STARTER_ROW_H, 204, UIT_MID, UIT_SMALL, speciesName(d), UI_INK);
   }
   {
     const char *rl = T(S_STARTER_RANDOM);
@@ -5822,7 +5822,7 @@ void render() {
     const char *msg = (pet.ceremony == CER_FAREWELL) ? T(S_FAREWELL)
                       : (pet.ceremony == CER_RUNAWAY) ? T(S_RUNAWAY)
                                                       : T(S_GOODBYE);
-    drawHeader(d.name, d.accent, msg);
+    drawHeader(speciesName(pet.speciesId), d.accent, msg);
     drawCeremony();
     gfx->flush();
     return;
@@ -5859,8 +5859,8 @@ void render() {
     drawEggRegion();
   } else {
     const DexEntry &d = DEX_TBL[pet.speciesId];
-    char name[28];
-    const char *base = pet.nick[0] ? pet.nick : d.name;
+    char name[32];
+    const char *base = petDisplayName(pet.nick, pet.speciesId);
     snprintf(name, sizeof(name), T(S_NAME_FMT), pet.shiny ? "*" : "", base, pet.level());
     drawHeader(name, gNight ? UI_INK_NIGHT : d.accent, statusMsg());
     drawStreakBadge();
@@ -5918,8 +5918,8 @@ void render() {
     // dialogo "soltar?" (pulsacion larga sobre el bicho)
     gfx->fillRoundRect(94, 168, 278, 152, 16, UI_WHITE);
     gfx->drawRoundRect(94, 168, 278, 152, 16, UI_INK);
-    char q[28];
-    snprintf(q, sizeof(q), T(S_RELEASE_FMT), DEX_TBL[pet.speciesId].name);
+    char q[40];
+    snprintf(q, sizeof(q), T(S_RELEASE_FMT), speciesName(pet.speciesId));
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(2);
     gfx->setCursor(CX - strlen(q) * 6, 196);
@@ -5941,14 +5941,18 @@ void render() {
     drawMap(SPR_ICON_CANDY, 16, FEED_MENU_X + 207, FEED_MENU_Y + 8, 3, false);
   } else if (partyBannerUntil) {
     // "<name> joined the party!" after a farewell or release
-    char b[40];
+    char b[56];
     snprintf(b, sizeof(b), T(S_PARTY_JOINED), partyBannerName);
     gfx->fillRoundRect(53, 176, 360, 74, 16, UI_BAR_OK);
     gfx->drawRoundRect(53, 176, 360, 74, 16, UI_INK);
-    gfx->setTextColor(UI_WHITE);
-    gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(b) * 6, 206);
-    gfx->print(b);
+    if ((int)strlen(b) * 12 <= 340) {
+      gfx->setTextColor(UI_WHITE);
+      gfx->setTextSize(2);
+      gfx->setCursor(CX - (int)strlen(b) * 6, 206);
+      gfx->print(b);
+    } else {
+      uiDrawTextCenter(CX, 176, 74, 340, UIT_TINY, UIT_MICRO, b, UI_WHITE);
+    }
   }
 
   uiChrome();
@@ -6985,8 +6989,8 @@ void drawMedalBadge(int x, int y, int i) {
 // pagina 0: perfil (retrato grande, identidad, racha, vinculo, baya)
 void renderCardProfile() {
   const DexEntry &d = DEX_TBL[pet.speciesId];
-  const char *nm = pet.nick[0] ? pet.nick : d.name;
-  char head[26];
+  const char *nm = petDisplayName(pet.nick, pet.speciesId);
+  char head[32];
   snprintf(head, sizeof(head), T(S_NAME_FMT), pet.shiny ? "*" : "", nm, pet.level());
   gfx->setTextColor(d.accent);
   // auto-encoge: a tamano 3 los nombres largos no caben en la franja estrecha de
@@ -6997,10 +7001,11 @@ void renderCardProfile() {
   gfx->setCursor(CX - hlen * (hts == 3 ? 9 : 6), hts == 3 ? 34 : 40);
   gfx->print(head);
   if (pet.nick[0]) {  // especie real bajo el apodo
+    const char *sp = speciesName(pet.speciesId);
     gfx->setTextColor(UI_INK_SOFT);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (strlen(d.name) + 2) * 6, 64);
-    gfx->printf("(%s)", d.name);
+    gfx->setCursor(CX - (strlen(sp) + 2) * 6, 64);
+    gfx->printf("(%s)", sp);
   }
 
   // retrato grande animado
@@ -7049,10 +7054,9 @@ void renderCardStats() {
   gfx->setCursor(CX - strlen(T(S_BATTLE)) * 9, 44);
   gfx->print(T(S_BATTLE));
 
-  // typing, in the accent colour of the species (English in every language,
-  // same as the species names themselves)
+  // typing, in the accent colour of the species (localized via typeName())
   const DexEntry &de = DEX_TBL[pet.speciesId];
-  char ty[24];
+  char ty[32];
   if (de.type2 == T_NONE) snprintf(ty, sizeof(ty), "%s", typeName(de.type1));
   else snprintf(ty, sizeof(ty), "%s/%s", typeName(de.type1), typeName(de.type2));
   gfx->setTextColor(de.accent);
@@ -7236,10 +7240,11 @@ void renderEvoPick() {
     const int luminance = ((color >> 11) & 31) * 24 +
                           ((color >> 5) & 63) * 24 + (color & 31) * 8;
     const uint16_t text = luminance > 1400 ? UI_INK : UI_WHITE;
+    const char *ename = speciesName(options[index]);
     gfx->setTextColor(text);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(entry.name) * 6, y + (h - 16) / 2);
-    gfx->print(entry.name);
+    gfx->setCursor(CX - (int)strlen(ename) * 6, y + (h - 16) / 2);
+    gfx->print(ename);
     if (!pet.isRegistered(options[index])) gfx->fillCircle(x + 22, y + h / 2, 6, text);
   }
   gfx->setTextColor(UI_INK_SOFT);
@@ -7796,7 +7801,7 @@ static void wildGrantDrops() {
     ItemKey k = bag.grantWeightedDrop((uint32_t)random(0x7fffffff), wildDrops, wildDropN);
     if (!k) break;
     wildDrops[wildDropN++] = k;
-    btlSay(T(S_FOUND_ITEM), itemEntry(k).name);
+    btlSay(T(S_FOUND_ITEM), itemName(k));
   }
   btlWinCoins = (uint32_t)(6 + wildLvl / 5 + (btlHard ? 6 : 0));
   worldAddCoins(btlWinCoins);
@@ -7844,7 +7849,7 @@ static void btlThrowBall(ItemKey k) {
   }
   if (!bag.consume(k)) { sfxPlay(SFX_DENY); return; }
   btlMenu = 0;
-  btlSay(T(S_THREW), itemEntry(k).name);
+  btlSay(T(S_THREW), itemName(k));
   uint8_t chance = wildCaptureChance(DEX_TBL[btlFoe.dex].rarity, btlFoe.hp,
                                      btlFoe.maxHp, btlFoe.ailment != AIL_NONE,
                                      itemEntry(k).param);
@@ -7888,7 +7893,7 @@ static void btlUseItem(ItemKey k) {
   }
   btlMenu = 0;
   sfxPlay(SFX_TAP);
-  btlSay(T(S_ITEM_USED), e.name);
+  btlSay(T(S_ITEM_USED), itemName(k));
   btlResolve(0);   // using an item costs the turn, as it does in the real games
 }
 
@@ -8037,7 +8042,7 @@ static void btlResolve(uint8_t yourMove) {
         uint32_t c = 0; ItemKey drop = ITEM_NONE;
         towerOnWin(pet, bag, &c, &drop);
         btlWinCoins = c; btlWinItem = drop;
-        if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemEntry(drop).name);
+        if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemName(drop));
         if (c > 0) btlSay(T(S_COINS_GAIN_FMT), (unsigned long)c);
       } else {
         towerOnLoss();
@@ -8057,7 +8062,7 @@ static void btlResolve(uint8_t yourMove) {
           btlWinCoins = c; btlWinItem = drop;
           raidStage = RAID_STAGES;
           raidBossCatchReady = true;
-          if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemEntry(drop).name);
+          if (drop != ITEM_NONE) btlSay(T(S_FOUND_ITEM), itemName(drop));
           if (c > 0) btlSay(T(S_COINS_GAIN_FMT), (unsigned long)c);
         }
       } else {
@@ -8088,7 +8093,7 @@ static void btlSide(int tx, int ty, int sx, int sy, const Combatant &c, uint8_t 
   int ph = (who == 0) ? 54 : 40;
   gfx->fillRoundRect(tx - 8, ty - 8, 158, ph, 8, UI_BG_DAY);
   gfx->drawRoundRect(tx - 8, ty - 8, 158, ph, 8, UI_INK);
-  char l[28];
+  char l[32];
   snprintf(l, sizeof(l), "%s Lv.%u", c.name, c.level);
   uiDrawTextLeft(tx, ty - 3, 13, 142, UIT_MICRO, UIT_MICRO, l, UI_INK);
   uiDrawTextLeft(tx, ty + 12, 14, 20, UIT_MICRO, UIT_MICRO, "HP", UI_BAR_WARN);
@@ -8243,7 +8248,7 @@ void renderWin() {
   }
   int ry = 326;
   if (btlWinItem != ITEM_NONE) {
-    snprintf(l, sizeof(l), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+    snprintf(l, sizeof(l), T(S_FOUND_ITEM), itemName(btlWinItem));
     gfx->setTextColor(UI_TEXT_WARN);
     gfx->setTextSize(2);
     gfx->setCursor(CX - (int)strlen(l) * 6, ry);
@@ -8363,7 +8368,7 @@ void renderBattle() {
       gfx->fillRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, live ? UI_BG_DAY : UI_TRACK);
       gfx->drawRoundRect(x, y, BTL_CELL_W, BTL_CELL_H, 10, live ? UI_INK : 0x8410);
       uint16_t ink = live ? UI_INK : 0x8410;
-      uiDrawTextLeft(x + 10, y + 7, 18, BTL_CELL_W - 20, UIT_TINY, UIT_MICRO, itemEntry(k).name, ink);
+      uiDrawTextLeft(x + 10, y + 7, 18, BTL_CELL_W - 20, UIT_TINY, UIT_MICRO, itemName(k), ink);
       char cnt[8];
       snprintf(cnt, sizeof(cnt), "x%u", bag.count(k));
       uiDrawTextLeft(x + 10, y + 29, 15, BTL_CELL_W - 20, UIT_MICRO, UIT_MICRO, cnt, ink);
@@ -9384,11 +9389,11 @@ static void drawPickCell(uint8_t n, int x, int y, uint8_t capLvl, bool exactLvl 
   int16_t dex; uint16_t lvl; const char *nm; bool shiny;
   if (n == 0) {
     dex = pet.speciesId; lvl = pet.level(); shiny = pet.shiny;
-    nm = pet.nick[0] ? pet.nick : DEX_TBL[dex].name;
+    nm = petDisplayName(pet.nick, dex);
   } else {
     const PartyMon &m = *pickStoredMon(n);
     dex = m.dex; lvl = m.level; shiny = m.shiny;
-    nm = m.nick[0] ? m.nick : DEX_TBL[dex].name;
+    nm = petDisplayName(m.nick, dex);
   }
   if (exactLvl && capLvl) lvl = capLvl;
   else if (capLvl && lvl > capLvl) lvl = capLvl;   // show the level it will FIGHT at
@@ -10002,8 +10007,8 @@ void renderLearn() {
   gfx->fillScreen(RGB565_BLACK);
   gfx->fillCircle(CX, CY, 231, UI_BG_DAY);
   uint8_t mv = pet.learnOffer();
-  char head[40];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  char head[52];
+  const char *nm = petDisplayName(pet.nick, pet.speciesId);
   snprintf(head, sizeof(head), T(S_LEARN_Q), nm);
   gfx->setTextColor(UI_INK);
   gfx->setTextSize(1);
@@ -10330,7 +10335,7 @@ void exploreViewTap(int16_t x, int16_t y) {
       uint32_t coins = 0;
       if (worldExpedClaim(pet, bag, pet.lastSeenEpoch, millis(), drops, &dn, &coins)) {
         pet.saveNow();
-        if (dn > 0) snprintf(expedToast, sizeof(expedToast), "+%uC  %s", (unsigned)coins, itemEntry(drops[0]).name);
+        if (dn > 0) snprintf(expedToast, sizeof(expedToast), "+%uC  %s", (unsigned)coins, itemName(drops[0]));
         else snprintf(expedToast, sizeof(expedToast), T(S_COINS_GAIN_FMT), (unsigned long)coins);
         expedToastUntil = deadlineIn(4000);
         sfxPlay(SFX_MEDAL);
@@ -10568,7 +10573,7 @@ void renderTown() {
       gfx->fillRoundRect(rx, ry, rw, rh, 14, canBuy ? UI_WHITE : UI_TRACK);
       gfx->drawRoundRect(rx, ry, rw, rh, 14, deal ? UI_BAR_WARN : UI_INK);
       char left[32], right[24];
-      snprintf(left, sizeof(left), "%s x%u", itemEntry(k).name, (unsigned)bag.count(k));
+      snprintf(left, sizeof(left), "%s x%u", itemName(k), (unsigned)bag.count(k));
       snprintf(right, sizeof(right), deal ? "-30%% %uC" : "%uC", (unsigned)price);
       uiDrawTextLeft(rx + 14, ry, rh, rw - 120, UIT_SMALL, UIT_MICRO, left, UI_INK);
       uiDrawTextRight(rx + rw - 14, ry, rh, 108, UIT_TINY, UIT_MICRO, right,
@@ -10631,7 +10636,7 @@ void renderTown() {
     const char *vBadge = toast ? "+10C +10" : greeted ? "*" : "+10C";
     uint16_t vCol = toast ? UI_BAR_WARN : greeted ? UI_INK_SOFT : UI_BAR_OK;
     uiDrawTextRight(78 + 310 - 14, 94, 20, 96, UIT_TINY, UIT_MICRO, vBadge, vCol);
-    uiDrawTextCenter(CX, 178, 24, 280, UIT_SMALL, UIT_TINY, DEX_TBL[vDex].name, UI_INK);
+    uiDrawTextCenter(CX, 178, 24, 280, UIT_SMALL, UIT_TINY, speciesName(vDex), UI_INK);
 
     gfx->fillRoundRect(78, 222, 310, 68, 16, UI_BAR_OK);
     gfx->drawRoundRect(78, 222, 310, 68, 16, UI_INK);
@@ -10849,7 +10854,7 @@ void fishTap(int16_t x, int16_t y) {
     fishStreak++;
     if (parkFishCatch(pet, bag, fishStreak, &coins, &drop)) pet.saveNow();
     if (drop != ITEM_NONE)
-      snprintf(fishMsg, sizeof(fishMsg), "+%uC %s", (unsigned)coins, itemEntry(drop).name);
+      snprintf(fishMsg, sizeof(fishMsg), "+%uC %s", (unsigned)coins, itemName(drop));
     else
       snprintf(fishMsg, sizeof(fishMsg), T(S_COINS_GAIN_FMT), (unsigned long)coins);
     fishState = 3;
@@ -10924,7 +10929,7 @@ void renderTower() {
     int cx = 125 + i * 108;
     const uint8_t *th = thumbs.get(tt.mon[i].dex);
     if (th) drawThumb(th, cx - 32, 136, 2, false);
-    uiDrawTextCenter(cx, 212, 20, 100, UIT_MICRO, UIT_MICRO, DEX_TBL[tt.mon[i].dex].name, UI_INK);
+    uiDrawTextCenter(cx, 212, 20, 100, UIT_MICRO, UIT_MICRO, speciesName(tt.mon[i].dex), UI_INK);
   }
   uiDrawTextCenter(CX, 246, 22, 280, UIT_TINY, UIT_MICRO, "Lv.50  3v3", UI_INK_SOFT);
 
@@ -10974,7 +10979,7 @@ void renderRaid() {
   int16_t showDex = (raidBossCatchReady && raidBossDex > 0) ? raidBossDex : fDex;
   const uint8_t *th = thumbs.get(showDex);
   if (th) drawThumb(th, CX - 48, 148, 3, false);
-  uiDrawTextCenter(CX, 238, 24, 280, UIT_SMALL, UIT_TINY, DEX_TBL[showDex].name, UI_INK);
+  uiDrawTextCenter(CX, 238, 24, 280, UIT_SMALL, UIT_TINY, speciesName(showDex), UI_INK);
   char stBuf[28];
   if (raidBossCatchReady) snprintf(stBuf, sizeof(stBuf), "%s!", T(S_BTL_WIN));
   else snprintf(stBuf, sizeof(stBuf), T(S_STAGE_FMT), (unsigned)(st + 1));
@@ -11394,7 +11399,7 @@ void renderBag() {
     uint16_t ink = usable ? UI_INK : 0x8410;
     char cnt[8];
     snprintf(cnt, sizeof(cnt), "x%u", bag.count(k));
-    uiDrawTextLeft(92, y, 50, 210, UIT_SMALL, UIT_TINY, itemEntry(k).name, ink);
+    uiDrawTextLeft(92, y, 50, 210, UIT_SMALL, UIT_TINY, itemName(k), ink);
     uiDrawTextRight(374, y, 50, 64, UIT_SMALL, UIT_TINY, cnt, ink);
   }
   // A page NUMBER, not a dot row: the catalogue is append-only and a dot per
@@ -11435,7 +11440,7 @@ void bagTap(int16_t x, int16_t y) {
     if (!bagUseOnPet(k)) { sfxPlay(SFX_DENY); bagSay("%s", T(S_ITEM_NOUSE)); return; }
     bag.consume(k);
     sfxPlay(SFX_TAP);
-    bagSay(T(S_ITEM_USED), itemEntry(k).name);
+    bagSay(T(S_ITEM_USED), itemName(k));
     return;
   }
   if (y > 380) bagOpen = false;   // only the bottom BACK band, not a missed row (#24)
@@ -11528,7 +11533,7 @@ bool startWildBattle(uint8_t region, bool hard) {
   btlLungeUntil[0] = btlLungeUntil[1] = 0;
   btlHitUntil[0] = btlHitUntil[1] = 0;
   battleOpen = true;
-  btlSay(T(S_WILD_MET), DEX_TBL[dex].name);
+  btlSay(T(S_WILD_MET), speciesName(dex));
   return true;
 }
 
@@ -11780,7 +11785,7 @@ void renderBox() {
     const PartyMon &p = party.slots[boxSwapFrom - 1];
     char sub[48];
     snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
-             p.empty() ? "-" : (p.nick[0] ? p.nick : DEX_TBL[p.dex].name));
+             p.empty() ? "-" : petDisplayName(p.nick, p.dex));
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(sub) * 3, PSLOT_PROMPT_Y);
@@ -11789,7 +11794,7 @@ void renderBox() {
     const PartyMon &b = party.box[boxMoveFrom - 1];
     char sub[48];
     snprintf(sub, sizeof(sub), T(S_BOX_SWAP),
-             b.nick[0] ? b.nick : DEX_TBL[b.dex].name);
+             petDisplayName(b.nick, b.dex));
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(sub) * 3, PSLOT_PROMPT_Y);
@@ -11968,7 +11973,7 @@ void drawActivePartySlot() {
   const uint8_t *th = thumbs.get(pet.speciesId);
   if (th) drawThumb(th, cx - 24, cy - 44, 1, false);
   const DexEntry &d = DEX_TBL[pet.speciesId];
-  const char *nm = pet.nick[0] ? pet.nick : d.name;
+  const char *nm = petDisplayName(pet.nick, pet.speciesId);
   int nmW = uiDrawTextCenter(cx - (pet.shiny ? 4 : 0), cy + 5, 14, pet.shiny ? 76 : 86,
                              UIT_MICRO, UIT_MICRO, nm, d.accent);
   if (pet.shiny) {
@@ -11997,7 +12002,7 @@ void drawPartySlot(int i, const PartyMon &m, bool selected) {
   const uint8_t *th = thumbs.get(m.dex);
   if (th) drawThumb(th, cx - 24, cy - 44, 1, false);
   const DexEntry &d = DEX_TBL[m.dex];
-  const char *nm = m.nick[0] ? m.nick : d.name;
+  const char *nm = petDisplayName(m.nick, m.dex);
   int nmW = uiDrawTextCenter(cx - (m.shiny ? 4 : 0), cy + 5, 14, m.shiny ? 76 : 86,
                              UIT_MICRO, UIT_MICRO, nm, d.accent);
   if (m.shiny) {
@@ -12047,7 +12052,7 @@ void renderParty() {
     const PartyMon &b = party.box[boxSel - 1];
     char sw[44];
     snprintf(sw, sizeof(sw), T(S_BOX_SWAP),
-             b.nick[0] ? b.nick : DEX_TBL[b.dex].name);
+             petDisplayName(b.nick, b.dex));
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(1);
     gfx->setCursor(CX - (int)strlen(sw) * 3, PSLOT_PROMPT_Y);
@@ -12276,9 +12281,9 @@ void renderGallery() {
     const DexEntry &d = DEX_TBL[galleryDetail];
     bool reg = galleryMember(galleryDetail);
     bool sh = reg && pet.inDex(gvWhich(), true, galleryDetail);
-    char head[24];
+    char head[32];
     snprintf(head, sizeof(head), "N.%03d %s%s", galleryDetail,
-             sh ? "*" : "", reg ? d.name : "???");
+             sh ? "*" : "", reg ? speciesName(galleryDetail) : "???");
     gfx->setTextColor(reg ? d.accent : UI_INK);
     int glen = strlen(head);
     int gts = (glen <= 13) ? 3 : 2;  // auto-encoge nombres largos (no caben a t3)
@@ -12458,8 +12463,10 @@ void drawHeader(const char *name, uint16_t nameColor, const char *msg) {
   drawBattery();
   drawSaveWarning();
   gfx->setTextColor(nameColor);
-  gfx->setTextSize(3);
-  gfx->setCursor(CX - strlen(name) * 9, HEADER_NAME_Y);
+  int nlen = (int)strlen(name);
+  int nts = (nlen <= 17) ? 3 : 2;
+  gfx->setTextSize(nts);
+  gfx->setCursor(CX - nlen * (nts == 3 ? 9 : 6), nts == 3 ? HEADER_NAME_Y : HEADER_NAME_Y + 4);
   gfx->print(name);
   gfx->setTextColor(inkColor());
   gfx->setTextSize(2);
@@ -12623,13 +12630,17 @@ void drawFarewellButton() {
   int x = FAR_BTN_X - p, y = FAR_BTN_Y - p, w = FAR_BTN_W + 2 * p, h = FAR_BTN_H + 2 * p;
   gfx->fillRoundRect(x, y, w, h, 16, UI_BAR_WARN);
   gfx->drawRoundRect(x, y, w, h, 16, UI_INK);
-  char buf[52];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  char buf[64];
+  const char *nm = petDisplayName(pet.nick, pet.speciesId);
   snprintf(buf, sizeof(buf), T(S_FAREWELL_BTN), nm);
-  gfx->setTextColor(UI_INK);
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
-  gfx->print(buf);
+  if ((int)strlen(buf) * 12 <= w - 20) {
+    gfx->setTextColor(UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
+    gfx->print(buf);
+  } else {
+    uiDrawTextCenter(CX, y, h, w - 20, UIT_TINY, UIT_MICRO, buf, UI_INK);
+  }
 }
 
 // boton-CTA sombrio de escapada por abandono: "<nombre> se siente abandonado..."
@@ -12640,13 +12651,17 @@ void drawRunawayButton() {
   int x = FAR_BTN_X - p, y = FAR_BTN_Y - p, w = FAR_BTN_W + 2 * p, h = FAR_BTN_H + 2 * p;
   gfx->fillRoundRect(x, y, w, h, 16, C565(0x3a, 0x44, 0x5a));
   gfx->drawRoundRect(x, y, w, h, 16, C565(0x70, 0x80, 0x98));
-  char buf[52];
-  const char *nm = pet.nick[0] ? pet.nick : DEX_TBL[pet.speciesId].name;
+  char buf[64];
+  const char *nm = petDisplayName(pet.nick, pet.speciesId);
   snprintf(buf, sizeof(buf), T(S_RUNAWAY_BTN), nm);
-  gfx->setTextColor(C565(0xc8, 0xd2, 0xe0));
-  gfx->setTextSize(2);
-  gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
-  gfx->print(buf);
+  if ((int)strlen(buf) * 12 <= w - 20) {
+    gfx->setTextColor(C565(0xc8, 0xd2, 0xe0));
+    gfx->setTextSize(2);
+    gfx->setCursor(CX - (int)strlen(buf) * 6, y + h / 2 - 8);
+    gfx->print(buf);
+  } else {
+    uiDrawTextCenter(CX, y, h, w - 20, UIT_TINY, UIT_MICRO, buf, C565(0xc8, 0xd2, 0xe0));
+  }
 }
 
 // animacion epica de evolucion: halo radial + rayos giratorios + parpadeo del
@@ -13174,7 +13189,7 @@ const char *statusMsg() {
   if (gStepCounterEnabled && pet.stepToast()) {
     static char stepBuf[40];
     if (pet.stepToastItem != ITEM_NONE && deadlineLeft(pet.stepToastUntil) <= 3000)
-      snprintf(stepBuf, sizeof(stepBuf), T(S_FOUND_ITEM), itemEntry(pet.stepToastItem).name);
+      snprintf(stepBuf, sizeof(stepBuf), T(S_FOUND_ITEM), itemName(pet.stepToastItem));
     else
       snprintf(stepBuf, sizeof(stepBuf), T(S_STEP_GOAL_FMT), pet.stepToastSteps);
     return stepBuf;
