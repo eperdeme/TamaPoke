@@ -7,6 +7,7 @@
 #include <Preferences.h>
 
 Lang gLang = LANG_DEFAULT;
+bool gEnglishSpeciesNames = false;
 static_assert(LANG_COUNT == MOVE_NAME_LANG_COUNT, "move-name language order must match Lang");
 static_assert(SPECIES_NAME_LANG_COUNT == LANG_COUNT, "species_names.h lang count mismatch");
 
@@ -422,7 +423,8 @@ const char *moveName(uint8_t move) {
 }
 
 const char *speciesName(int16_t dex) {
-  uint8_t l = (gLang < LANG_COUNT) ? (uint8_t)gLang : (uint8_t)LANG_DEFAULT;
+  uint8_t l = gEnglishSpeciesNames ? (uint8_t)LANG_EN
+            : (gLang < LANG_COUNT) ? (uint8_t)gLang : (uint8_t)LANG_DEFAULT;
   if (dex < 1 || dex > DEX_COUNT) return "?";
   return SPECIES_NAME_TBL[l][dex];
 }
@@ -460,5 +462,20 @@ void setLang(Lang l) {
   Preferences p;
   p.begin("tamapoke", false);
   p.putUChar("lang", (uint8_t)l);
+  p.end();
+}
+
+void loadSpeciesLang() {
+  Preferences p;
+  p.begin("tamapoke", true);
+  gEnglishSpeciesNames = p.getUChar("pknen", 0) != 0;
+  p.end();
+}
+
+void setEnglishSpeciesNames(bool en) {
+  gEnglishSpeciesNames = en;
+  Preferences p;
+  p.begin("tamapoke", false);
+  p.putUChar("pknen", en ? 1 : 0);
   p.end();
 }

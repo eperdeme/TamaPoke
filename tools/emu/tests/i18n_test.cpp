@@ -108,6 +108,19 @@ int main() {
   if (strcmp(petDisplayName("COCO", 4), "COCO") || strcmp(petDisplayName("", 4), speciesName(4))) {
     printf("petDisplayName check failed\n"); bad++;
   }
+  setLang(LANG_FR);
+  setEnglishSpeciesNames(true);
+  if (strcmp(speciesName(1), "BULBASAUR") || strcmp(speciesName(6), "CHARIZARD") ||
+      strcmp(moveName(MV_EMBER), "FLAMMECHE") || strcmp(T(S_SETTINGS), "REGLAGES")) {
+    printf("ENGLISH SPECIES OVERRIDE check failed: #1=%s #6=%s move=%s ui=%s\n",
+           speciesName(1), speciesName(6), moveName(MV_EMBER), T(S_SETTINGS));
+    bad++;
+  }
+  setEnglishSpeciesNames(false);
+  if (strcmp(speciesName(1), "BULBIZARRE") || strcmp(speciesName(6), "DRACAUFEU")) {
+    printf("ENGLISH SPECIES RESTORE check failed: #1=%s #6=%s\n", speciesName(1), speciesName(6));
+    bad++;
+  }
 
   // Type names: all 7 languages x TYPE_COUNT
   static const char *const EN_TYPES[TYPE_COUNT] = {

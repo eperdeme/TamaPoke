@@ -603,7 +603,7 @@ price before you accept it.
 
 ### Settings, jukebox, step counter & starting over
 Settings is **three pages**, paged from the rim like every other paged screen:
-- Page 1: Sound ON/OFF, volume (0–10), **brightness** (1–10), language (7 languages), and **Step counter** (`ON` / `OFF`).
+- Page 1: Sound ON/OFF, volume (0–10), **brightness** (1–10), language (7 languages) + **PKMN** toggle (localized or English species names), and **Step counter** (`ON` / `OFF`).
 - Page 2 (**Clock**): Year / Month / Day / Hour / Minute setters.
 - Page 3 (**Game**): Leveling speed, Farewell level gate, Egg preference (`NEW ONLY` / `ALL`), and **RESET GAME**.
 
@@ -964,7 +964,9 @@ only with 25+ registered.
 German, Italian, Portuguese, Dutch — switchable from the settings screen (swipe down).
 Pokémon species names, move names, elemental types, and bag items all follow that
 choice across cards, pickers, Pokédex, bag, and battles (accent-stripped ASCII to
-match the firmware font).
+match the firmware font). Tap the **PKMN** toggle beside Language in Settings to
+keep Pokémon species names in English while keeping menus, moves, types, and items
+in your selected language.
 
 ## Backgrounds: biome + real time
 

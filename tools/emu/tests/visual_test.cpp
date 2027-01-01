@@ -81,6 +81,7 @@ static void clearAll() {
   resetConfirm = releaseConfirm = false;
   choiceKind = 0; choiceUntil = 0; confirmUntil = 0; partyBannerUntil = 0;
   pet.nick[0] = 0;
+  setEnglishSpeciesNames(false);
 }
 
 struct ScreenCase {
@@ -94,6 +95,7 @@ static const ScreenCase SCREENS[] = {
   { "menu0", []() { menuOpen = true; menuPage = 0; } },
   { "menu1", []() { menuOpen = true; menuPage = 1; } },
   { "settings", []() { openClock(); clockPage = 0; } },
+  { "settings_pkmn_en", []() { openClock(); clockPage = 0; setEnglishSpeciesNames(true); } },
   { "clock", []() { openClock(); clockPage = 1; } },
   { "game", []() { openClock(); clockPage = 2; } },
   { "card0", []() { cardOpen = true; cardPage = 0; } },

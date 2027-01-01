@@ -9,6 +9,7 @@
 #include "pet.h"
 #include "party.h"
 #include "save.h"
+#include "i18n.h"
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -141,28 +142,33 @@ int main(){
   {
     std::set<std::string> inTable;
     for (uint16_t i = 0; i < SAVE_FIELD_COUNT; i++) inTable.insert(SAVE_FIELDS[i].key);
-    ck(inTable.count("lvspd") && inTable.count("fwlv") && inTable.count("eggnew"),
-       "minutes per level, farewell level and egg preference are in the backup table");
+    ck(inTable.count("lvspd") && inTable.count("fwlv") && inTable.count("eggnew") &&
+       inTable.count("stepen") && inTable.count("pknen"),
+       "minutes per level, farewell level, egg preference, steps, and pknen are in the backup table");
     Pet p5; p5.begin(); p5.dbgHatchAs(7, false);
     party.begin();
     levelSpeedSet(20); farewellLevelSet(60); eggPreferNewSet(false); stepCounterSet(false);
+    setEnglishSpeciesNames(true);
     std::vector<uint8_t> buf(SAVE_TRANSFER_MAX);
     size_t n = saveExport(buf.data(), buf.size());
     levelSpeedSet(45); farewellLevelSet(90); eggPreferNewSet(true); stepCounterSet(true);
+    setEnglishSpeciesNames(false);
     ck(n > 0 && saveImport(buf.data(), n), "a save with custom GAME settings exports and imports");
-    levelSpeedLoad(); farewellLevelLoad(); eggPreferNewLoad(); stepCounterLoad();
-    ck(gLevelMins == 20 && gFarewellLevel == 60 && !gEggPreferNew && !gStepCounterEnabled,
-       "restoring puts all four back as they were");
+    levelSpeedLoad(); farewellLevelLoad(); eggPreferNewLoad(); stepCounterLoad(); loadSpeciesLang();
+    ck(gLevelMins == 20 && gFarewellLevel == 60 && !gEggPreferNew && !gStepCounterEnabled && gEnglishSpeciesNames,
+       "restoring puts all five back as they were");
 
-    // a backup taken before they were listed: none of the four keys
+    // a backup taken before they were listed: none of the five keys
     { Preferences g; g.begin("tamapoke", false);
-      g.remove("lvspd"); g.remove("fwlv"); g.remove("eggnew"); g.remove("stepen"); g.end(); }
+      g.remove("lvspd"); g.remove("fwlv"); g.remove("eggnew"); g.remove("stepen"); g.remove("pknen"); g.end(); }
     n = saveExport(buf.data(), buf.size());
     levelSpeedSet(45); farewellLevelSet(90); eggPreferNewSet(false); stepCounterSet(false);
+    setEnglishSpeciesNames(true);
     ck(n > 0 && saveImport(buf.data(), n), "an older backup without them still imports");
-    levelSpeedLoad(); farewellLevelLoad(); eggPreferNewLoad(); stepCounterLoad();
-    ck(gLevelMins == MINUTES_PER_LEVEL && gFarewellLevel == FAREWELL_LVL_DEFAULT && gEggPreferNew && gStepCounterEnabled,
-       "and leaves the defaults (60 / 73 / yes / steps on), not the values it replaced");
+    levelSpeedLoad(); farewellLevelLoad(); eggPreferNewLoad(); stepCounterLoad(); loadSpeciesLang();
+    ck(gLevelMins == MINUTES_PER_LEVEL && gFarewellLevel == FAREWELL_LVL_DEFAULT && gEggPreferNew &&
+       gStepCounterEnabled && !gEnglishSpeciesNames,
+       "and leaves the defaults (60 / 73 / yes / steps on / localized names), not the values it replaced");
   }
 
   for (int budget = 0; budget <= 5; ++budget) {

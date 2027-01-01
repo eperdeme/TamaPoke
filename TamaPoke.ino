@@ -1525,6 +1525,7 @@ void setup() {
     while (true) delay(1000);
   }
   loadLang();  // idioma guardado (ES por defecto)
+  loadSpeciesLang();  // nombres de Pokemon en ingles opcionales ("pknen")
   brightLoad();  // brillo guardado (por defecto: el de siempre)
   levelSpeedLoad();     // minutos por nivel (por defecto: 60, el juego original)
   farewellLevelLoad();  // nivel de despedida (por defecto: 73, el juego original)
@@ -6396,6 +6397,24 @@ void setRowRect(int i, int *x, int *y, int *w, int *h) {
   if (w) *w = half * 2;
   if (h) *h = SET_ROW_H;
 }
+#define SET_LANG_GAP 8
+#define SET_PKMN_W   148   // >= UI_TAP_FINGER (94 px); leaves 258 px for Language (covering CX=233)
+
+void setLangRowRects(int *lx, int *lw, int *px, int *pw, int *ry, int *rh) {
+  int rx, y, rw, h;
+  setRowRect(SET_LANG, &rx, &y, &rw, &h);
+  const int rightW = SET_PKMN_W;
+  const int leftW = rw - rightW - SET_LANG_GAP;
+  if (lx) *lx = rx;
+  if (lw) *lw = leftW;
+  if (px) *px = rx + leftW + SET_LANG_GAP;
+  if (pw) *pw = rightW;
+  if (ry) *ry = y;
+  if (rh) *rh = h;
+}
+int uiSettingsLangCenterX() { int lx, lw; setLangRowRects(&lx, &lw, nullptr, nullptr, nullptr, nullptr); return lx + lw / 2; }
+int uiSettingsPkmnCenterX() { int px, pw; setLangRowRects(nullptr, nullptr, &px, &pw, nullptr, nullptr); return px + pw / 2; }
+
 void setNavRect(int which, int *x, int *y, int *w, int *h) {
   int half = uiSafeHalfWidthFor(SET_NAV_Y, SET_NAV_Y + SET_NAV_H) - 20;
   if (which < 0) {
@@ -6521,17 +6540,29 @@ static void renderClockOptions() {
   drawStepperRow(SET_VOL, T(S_VOL_FMT), audioVolume(), 10, UI_BAR_OK);
   drawStepperRow(SET_BRIGHT, T(S_BRIGHT_FMT), gBrightLevel, BRIGHT_LEVELS,
                  UI_BAR_WARN);
-  // language: a pill that cycles
+  // language + optional English Pokemon species names toggle
   {
-    setRowRect(SET_LANG, &rx, &ry, &rw, &rh);
-    gfx->fillRoundRect(rx, ry, rw, rh, 10, UI_WHITE);
-    gfx->drawRoundRect(rx, ry, rw, rh, 10, UI_INK);
+    int lx, lw, px, pw;
+    setLangRowRects(&lx, &lw, &px, &pw, &ry, &rh);
+    gfx->fillRoundRect(lx, ry, lw, rh, 10, UI_WHITE);
+    gfx->drawRoundRect(lx, ry, lw, rh, 10, UI_INK);
     char lp[24];
     snprintf(lp, sizeof(lp), "%s  %s >", T(S_LANG_LABEL), LANG_CODES[gLang]);
     gfx->setTextColor(UI_INK);
     gfx->setTextSize(2);
-    gfx->setCursor(CX - (int)strlen(lp) * 6, ry + rh / 2 - 8);
+    gfx->setCursor(lx + (lw - (int)strlen(lp) * 12) / 2, ry + rh / 2 - 8);
     gfx->print(lp);
+
+    char pk[16];
+    if (gEnglishSpeciesNames) snprintf(pk, sizeof(pk), "PKMN  EN");
+    else if (gLang == LANG_EN) snprintf(pk, sizeof(pk), "PKMN  AUTO");
+    else snprintf(pk, sizeof(pk), "PKMN  %s", LANG_CODES[gLang]);
+    gfx->fillRoundRect(px, ry, pw, rh, 10, gEnglishSpeciesNames ? UI_BAR_OK : UI_WHITE);
+    gfx->drawRoundRect(px, ry, pw, rh, 10, UI_INK);
+    gfx->setTextColor(gEnglishSpeciesNames ? UI_BG_DAY : UI_INK);
+    gfx->setTextSize(2);
+    gfx->setCursor(px + (pw - (int)strlen(pk) * 12) / 2, ry + rh / 2 - 8);
+    gfx->print(pk);
   }
   // steps: a full-width switch alongside Sound and Brightness
   {
@@ -6877,7 +6908,13 @@ void clockTap(int16_t x, int16_t y) {
         return;
       }
       if (i == SET_LANG) {
-        setLang((Lang)((gLang + 1) % LANG_COUNT));
+        int lx, lw, px, pw;
+        setLangRowRects(&lx, &lw, &px, &pw, nullptr, nullptr);
+        if (x < px - SET_LANG_GAP / 2) {
+          setLang((Lang)((gLang + 1) % LANG_COUNT));
+        } else {
+          setEnglishSpeciesNames(!gEnglishSpeciesNames);
+        }
         sfxPlay(SFX_TAP);
         return;
       }
