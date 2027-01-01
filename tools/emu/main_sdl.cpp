@@ -8,7 +8,9 @@
 #include "party.h"
 #include "battle.h"
 #include "audio.h"
+#include "i18n.h"
 #include "world.h"
+#include <strings.h>
 void openJukebox();
 extern uint8_t jukePage;
 extern bool teamOpen, worldOpen, quickOpen, townOpen, arenaOpen, towerOpen, raidOpen, fishOpen, expedTab, menuOpen;
@@ -254,9 +256,18 @@ static void writePPM(const char *path) {
   printf("wrote %s\n", path);
 }
 
-static int shotMode(const char *screen, const char *out, int lvl, int iv, int dex) {
+static int parseLangArg(const char *s) {
+  static const char *const CODES[LANG_COUNT] = { "es", "en", "fr", "de", "it", "pt", "nl" };
+  for (int i = 0; i < LANG_COUNT; i++) {
+    if (!strcasecmp(s, CODES[i])) return i;
+  }
+  return -1;
+}
+
+static int shotMode(const char *screen, const char *out, int lvl, int iv, int dex, int cliLang) {
   emuSetClockPaused(true);
   setup();
+  if (cliLang >= 0) setLang((Lang)cliLang);
   for (int i = 0; i < 4; i++) { emuAdvanceMs(25); loop(); }          // let the sketch settle
   bool firstBoot = !strcmp(screen, "starter") || !strcmp(screen, "starterj") ||
                    !strcmp(screen, "region");
@@ -639,7 +650,7 @@ int main(int argc, char **argv) {
   const char *sdDir = nullptr;
   bool sdUnmounted = false;
   bool headless = false;
-  int shotLvl = 0, shotIv = -1, shotDex = 6;
+  int shotLvl = 0, shotIv = -1, shotDex = 6, cliLang = -1;
   for (int i = 1; i < argc; i++) {
     if (!strcmp(argv[i], "--scale") && i + 1 < argc) scale = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--fast") && i + 1 < argc) emuSetTimeScale(atoi(argv[++i]));
@@ -651,6 +662,13 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--lvl") && i + 1 < argc) shotLvl = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--iv") && i + 1 < argc) shotIv = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--dex") && i + 1 < argc) shotDex = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--lang") && i + 1 < argc) {
+      cliLang = parseLangArg(argv[++i]);
+      if (cliLang < 0) {
+        fprintf(stderr, "unknown language: %s (expected es|en|fr|de|it|pt|nl)\n", argv[i]);
+        return 2;
+      }
+    }
     else if (!strcmp(argv[i], "--biome") && i + 1 < argc) { extern int8_t gBiomeOverride; gBiomeOverride = (int8_t)atoi(argv[++i]); }
     else if (!strcmp(argv[i], "--sprites") && i + 1 < argc) emuSetSpriteDir(argv[++i]);
     else if (!strcmp(argv[i], "--sd-dir") && i + 1 < argc) sdDir = argv[++i];
@@ -668,13 +686,14 @@ int main(int argc, char **argv) {
   gEmuDebug = true;
   // Audio preview: no SDL, no board -- just a file you can listen to.
   if (wav) return wavMain(wav, demo);
-  if (shot) return shotMode(shot, shotOut, shotLvl, shotIv, shotDex);   // headless: no SDL at all
+  if (shot) return shotMode(shot, shotOut, shotLvl, shotIv, shotDex, cliLang);   // headless: no SDL at all
   g_crashFile = std::string(save) + ".crash";
   crashRestore();     // a simulated panic left its breadcrumb here
   nvsLoad(save);
 
   if (headless) {
     setup();
+    if (cliLang >= 0) setLang((Lang)cliLang);
     while (!g_stdinEof || !g_rxBytes.empty()) {
       pumpStdin();
       loop();
@@ -699,6 +718,7 @@ int main(int argc, char **argv) {
          emuTimeScale());
 
   setup();
+  if (cliLang >= 0) setLang((Lang)cliLang);
 
   bool run = true;
   std::vector<uint32_t> px(PANEL * PANEL);

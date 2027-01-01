@@ -343,7 +343,7 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     char buf[48];
     snprintf(buf, sizeof(buf), T(S_COINS_GAIN_FMT), (unsigned long)btlWinCoins);
     wantCoins = buf;
-    snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemEntry(btlWinItem).name);
+    snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemName(btlWinItem));
     wantItems.push_back(buf);
   }
   if (!test.gym && btlWon) {
@@ -355,7 +355,7 @@ static void battleWorkflow(const Case &test, Collection &preserved, const char *
     wantCoins = buf;
     for (uint8_t index = 0; index < wildDropN; index++) {
       preserved.items[wildDrops[index]]++;
-      snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemEntry(wildDrops[index]).name);
+      snprintf(buf, sizeof(buf), T(S_FOUND_ITEM), itemName(wildDrops[index]));
       wantItems.push_back(buf);
     }
   }

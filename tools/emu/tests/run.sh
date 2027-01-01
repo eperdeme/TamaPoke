@@ -103,6 +103,8 @@ echo "=== check_installer (web/manifest.json, web/index.html, vendored esp-web-t
 bounded 30 --require 'the save is out of the blast radius' -- python3 "$ROOT/tools/check_installer.py"
 echo "=== check_web_dex (web/dex.json)"
 bounded 30 --require 'web/dex.json is current' -- python3 "$ROOT/tools/gen_web_dex.py" --check
+echo "=== check_species_names (species_names.h)"
+bounded 30 --require 'species_names.h is current' -- python3 "$ROOT/tools/gen_species_names.py" --check
 
 # arrays, not a string: the sprite dir has to reach the compiler still quoted,
 # and passing these through eval silently strips them

@@ -1,5 +1,6 @@
 #include "battle.h"
 #include "dex.h"
+#include "i18n.h"
 #include "types.h"
 
 // ---------- building a combatant ----------
@@ -26,7 +27,7 @@ void combatantFromPetLevel(Combatant &c, const Pet &p, uint8_t exactLevel) {
     party.defOf(stats), party.spaOf(stats), party.spdOf(stats), party.speOf(stats));
   for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = p.moves[i];
   c.shiny = p.shiny;
-  const char *nm = p.nick[0] ? p.nick : DEX_TBL[p.speciesId].name;
+  const char *nm = petDisplayName(p.nick, p.speciesId);
   snprintf(c.name, sizeof(c.name), "%s", nm);
 }
 
@@ -37,7 +38,7 @@ void combatantFromPartyLevel(Combatant &c, const PartyMon &m, uint8_t exactLevel
        party.defOf(stats), party.spaOf(stats), party.spdOf(stats), party.speOf(stats));
   for (int i = 0; i < MOVE_SLOTS; i++) c.moves[i] = m.moves[i];
   c.shiny = m.shiny != 0;
-  const char *nm = m.nick[0] ? m.nick : DEX_TBL[m.dex].name;
+  const char *nm = petDisplayName(m.nick, m.dex);
   snprintf(c.name, sizeof(c.name), "%s", nm);
 }
 

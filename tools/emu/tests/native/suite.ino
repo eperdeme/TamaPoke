@@ -34,6 +34,7 @@ void setup() {
   }
   fixture.end();
   setLang(LANG_DEFAULT);
+  setEnglishSpeciesNames(false);
   randomSeed(suite.seed);
   Serial0.printf("MILESTONE native-suite-started %s\n", suite.name);
   const int result = suite.run();

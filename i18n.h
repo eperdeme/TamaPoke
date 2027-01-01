@@ -207,9 +207,17 @@ enum StrId : uint16_t {
 
 const char *T(StrId id);       // texto en el idioma activo
 const char *moveName(uint8_t move);  // localized display name; move ID stays stable
+const char *speciesName(int16_t dex);  // localized species display name; dex ID stays stable
+const char *petDisplayName(const char *nick, int16_t dex);
+const char *typeName(uint8_t type);    // localized type label (PkType)
+const char *itemName(uint8_t item);    // localized bag item display name (ItemKey)
 const char *medalName(int i);  // banner de medalla (MED_COUNT)
 const char *medalLabel(int i); // etiqueta corta de medalla
 const char *medalDesc(int i);  // descripcion larga de medalla
 
 void loadLang();             // lee el idioma de NVS (llamar en setup)
 void setLang(Lang l);        // cambia y persiste el idioma
+
+extern bool gEnglishSpeciesNames;      // true = force English Pokemon species names ("pknen")
+void loadSpeciesLang();                // reads "pknen" from NVS (default false)
+void setEnglishSpeciesNames(bool en);  // sets and persists "pknen"

@@ -843,6 +843,41 @@ int main(){
     onTap(233, uiSettingsRowCenterY(4));
     ck(gStepCounterEnabled, "and tapping again toggles step counter back on");
 
+    // Language + optional English Pokemon species names split row (row 3)
+    {
+      void setLangRowRects(int *lx, int *lw, int *px, int *pw, int *ry, int *rh);
+      int uiSettingsLangCenterX();
+      int uiSettingsPkmnCenterX();
+      int uiSafeHalfWidth(int y);
+      int lx, lw, px, pw, ry, rh;
+      setLangRowRects(&lx, &lw, &px, &pw, &ry, &rh);
+      const int hwTop = uiSafeHalfWidth(ry), hwBot = uiSafeHalfWidth(ry + rh);
+      ck(rh >= 44 && lw >= 94 && pw >= 94 && lx + lw < px &&
+         lx >= 233 - hwTop && px + pw <= 233 + hwTop &&
+         lx >= 233 - hwBot && px + pw <= 233 + hwBot,
+         "Language and PKMN pills meet finger bounds, never overlap, and stay inside the bezel");
+      setLang(LANG_FR);
+      setEnglishSpeciesNames(false);
+      render();
+      onTap(uiSettingsPkmnCenterX(), uiSettingsRowCenterY(3));
+      ck(gEnglishSpeciesNames && gLang == LANG_FR && !strcmp(speciesName(6), "CHARIZARD"),
+         "PKMN pill forces English species names while keeping UI in French");
+      gEnglishSpeciesNames = false;
+      loadSpeciesLang();
+      ck(gEnglishSpeciesNames, "pknen=1 reloads cleanly from NVS");
+      onTap(uiSettingsLangCenterX(), uiSettingsRowCenterY(3));
+      ck(gLang == LANG_DE && gEnglishSpeciesNames,
+         "Language pill cycles UI language without clearing PKMN EN");
+      onTap(uiSettingsPkmnCenterX(), uiSettingsRowCenterY(3));
+      ck(!gEnglishSpeciesNames && !strcmp(speciesName(6), "GLURAK"),
+         "tapping PKMN pill again restores localized species names");
+      gEnglishSpeciesNames = true;
+      loadSpeciesLang();
+      ck(!gEnglishSpeciesNames, "pknen=0 reloads cleanly from NVS");
+      setLang(LANG_EN);
+      setEnglishSpeciesNames(false);
+    }
+
     // Set Time OK closes Settings
     setNavRect(1, &nx, &ny, &nw, &nh);
     onTap(nx + nw / 2, ny + nh / 2);

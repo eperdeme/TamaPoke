@@ -1,10 +1,15 @@
 #include "i18n.h"
 #include "pet.h"        // MED_COUNT
+#include "dex.h"
+#include "items.h"
 #include "move_names.h"
+#include "species_names.h"
 #include <Preferences.h>
 
 Lang gLang = LANG_DEFAULT;
+bool gEnglishSpeciesNames = false;
 static_assert(LANG_COUNT == MOVE_NAME_LANG_COUNT, "move-name language order must match Lang");
+static_assert(SPECIES_NAME_LANG_COUNT == LANG_COUNT, "species_names.h lang count mismatch");
 
 // Tabla de cadenas [idioma][id]. Sin acentos ni enes: la fuente bitmap del
 // firmware no los tiene (por eso el espanol ya iba "Esta", "bano", etc.).
@@ -392,9 +397,50 @@ static const char *const MED_DSC[LANG_COUNT][MED_COUNT] = {
     "7 DAGEN OP RIJ", "MAX BAND", "EINDVORM", "IN VORM" },
 };
 
+static const char *const TYPE_NAME_TBL[LANG_COUNT][TYPE_COUNT] = {
+  { "NORMAL", "FUEGO", "AGUA", "ELECTRICO", "PLANTA", "HIELO", "LUCHA", "VENENO", "TIERRA", "VOLADOR", "PSIQUICO", "BICHO", "ROCA", "FANTASMA", "DRAGON", "SINIESTRO", "ACERO", "HADA" },
+  { "NORMAL", "FIRE", "WATER", "ELECTRIC", "GRASS", "ICE", "FIGHTING", "POISON", "GROUND", "FLYING", "PSYCHIC", "BUG", "ROCK", "GHOST", "DRAGON", "DARK", "STEEL", "FAIRY" },
+  { "NORMAL", "FEU", "EAU", "ELECTRIK", "PLANTE", "GLACE", "COMBAT", "POISON", "SOL", "VOL", "PSY", "INSECTE", "ROCHE", "SPECTRE", "DRAGON", "TENEBRES", "ACIER", "FEE" },
+  { "NORMAL", "FEUER", "WASSER", "ELEKTRO", "PFLANZE", "EIS", "KAMPF", "GIFT", "BODEN", "FLUG", "PSYCHO", "KAEFER", "GESTEIN", "GEIST", "DRACHE", "UNLICHT", "STAHL", "FEE" },
+  { "NORMALE", "FUOCO", "ACQUA", "ELETTRO", "ERBA", "GHIACCIO", "LOTTA", "VELENO", "TERRA", "VOLANTE", "PSICO", "COLEOTTERO", "ROCCIA", "SPETTRO", "DRAGO", "BUIO", "ACCIAIO", "FOLLETTO" },
+  { "NORMAL", "FOGO", "AGUA", "ELETRICO", "PLANTA", "GELO", "LUTADOR", "VENENOSO", "TERRA", "VOADOR", "PSIQUICO", "INSETO", "PEDRA", "FANTASMA", "DRAGAO", "SOMBRIO", "ACO", "FADA" },
+  { "NORMAAL", "VUUR", "WATER", "ELEKTRO", "GRAS", "IJS", "VECHT", "GIF", "GROND", "VLIEG", "PSYCHISCH", "INSECT", "STEEN", "SPOOK", "DRAAK", "DUISTER", "STAAL", "FEE" },
+};
+
+static const char *const ITEM_NAME_TBL[LANG_COUNT][ITEM_COUNT] = {
+  { "-", "POKE BALL", "SUPER BALL", "ULTRA BALL", "MASTER BALL", "POCION", "SUPERPOCION", "HIPERPOCION", "CURA TOTAL", "PROTEINA", "HIERRO", "CARBURANTE" },
+  { "-", "POKE BALL", "GREAT BALL", "ULTRA BALL", "MASTER BALL", "POTION", "SUPER POTION", "HYPER POTION", "FULL HEAL", "PROTEIN", "IRON", "CARBOS" },
+  { "-", "POKE BALL", "SUPER BALL", "HYPER BALL", "MASTER BALL", "POTION", "SUPER POTION", "HYPER POTION", "TOTAL SOIN", "PROTEINE", "FER", "CARBONE" },
+  { "-", "POKEBALL", "SUPERBALL", "HYPERBALL", "MEISTERBALL", "TRANK", "SUPERTRANK", "HYPERTRANK", "HYPERHEILER", "PROTEIN", "EISEN", "CARBON" },
+  { "-", "POKE BALL", "MEGA BALL", "ULTRA BALL", "MASTER BALL", "POZIONE", "SUPERPOZIONE", "IPERPOZIONE", "CURA TOTALE", "PROTEINA", "FERRO", "CARBURANTE" },
+  { "-", "POKE BOLA", "GRANDE BOLA", "ULTRA BOLA", "BOLA MESTRA", "POCAO", "SUPERPOCAO", "HIPERPOCAO", "CURA TOTAL", "PROTEINA", "FERRO", "CARBOIDRATO" },
+  { "-", "POKE BALL", "SUPER BALL", "ULTRA BALL", "MASTER BALL", "DRANKJE", "SUPERDRANKJE", "HYPERDRANKJE", "VOL HERSTEL", "PROTEINE", "IJZER", "CARBOS" },
+};
+
 const char *moveName(uint8_t move) {
   if (move >= MOVE_COUNT) move = MV_NONE;
   return MOVE_NAME_TBL[gLang][move];
+}
+
+const char *speciesName(int16_t dex) {
+  uint8_t l = gEnglishSpeciesNames ? (uint8_t)LANG_EN
+            : (gLang < LANG_COUNT) ? (uint8_t)gLang : (uint8_t)LANG_DEFAULT;
+  if (dex < 1 || dex > DEX_COUNT) return "?";
+  return SPECIES_NAME_TBL[l][dex];
+}
+
+const char *petDisplayName(const char *nick, int16_t dex) {
+  return (nick && nick[0]) ? nick : speciesName(dex);
+}
+
+const char *typeName(uint8_t type) {
+  uint8_t l = (gLang < LANG_COUNT) ? (uint8_t)gLang : (uint8_t)LANG_DEFAULT;
+  return (type < TYPE_COUNT) ? TYPE_NAME_TBL[l][type] : "?";
+}
+
+const char *itemName(uint8_t item) {
+  uint8_t l = (gLang < LANG_COUNT) ? (uint8_t)gLang : (uint8_t)LANG_DEFAULT;
+  return (item > ITEM_NONE && item < ITEM_COUNT) ? ITEM_NAME_TBL[l][item] : "-";
 }
 
 const char *T(StrId id) { return STRINGS[gLang][id]; }
@@ -416,5 +462,20 @@ void setLang(Lang l) {
   Preferences p;
   p.begin("tamapoke", false);
   p.putUChar("lang", (uint8_t)l);
+  p.end();
+}
+
+void loadSpeciesLang() {
+  Preferences p;
+  p.begin("tamapoke", true);
+  gEnglishSpeciesNames = p.getUChar("pknen", 0) != 0;
+  p.end();
+}
+
+void setEnglishSpeciesNames(bool en) {
+  gEnglishSpeciesNames = en;
+  Preferences p;
+  p.begin("tamapoke", false);
+  p.putUChar("pknen", en ? 1 : 0);
   p.end();
 }

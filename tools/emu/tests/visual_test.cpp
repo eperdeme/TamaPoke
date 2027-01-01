@@ -33,6 +33,7 @@ String FakeSerial::readStringUntil(char) { return String(""); }
 
 void setup();
 void render();
+void ensureMon();
 void openJukebox();
 void openClock();
 void startTrainerBattle(uint8_t idx, bool hard);
@@ -63,7 +64,8 @@ extern bool sackOpen;
 extern bool resetConfirm, releaseConfirm;
 extern uint8_t choiceKind;
 extern uint64_t choiceUntil, confirmUntil, partyBannerUntil;
-extern char partyBannerName[14];
+extern char partyBannerName[20];
+extern int16_t galleryDetail;
 
 static void clearAll() {
   menuOpen = cardOpen = galleryOpen = galleryPick = clockOpen = kbOpen = false;
@@ -79,6 +81,7 @@ static void clearAll() {
   resetConfirm = releaseConfirm = false;
   choiceKind = 0; choiceUntil = 0; confirmUntil = 0; partyBannerUntil = 0;
   pet.nick[0] = 0;
+  setEnglishSpeciesNames(false);
 }
 
 struct ScreenCase {
@@ -92,6 +95,7 @@ static const ScreenCase SCREENS[] = {
   { "menu0", []() { menuOpen = true; menuPage = 0; } },
   { "menu1", []() { menuOpen = true; menuPage = 1; } },
   { "settings", []() { openClock(); clockPage = 0; } },
+  { "settings_pkmn_en", []() { openClock(); clockPage = 0; setEnglishSpeciesNames(true); } },
   { "clock", []() { openClock(); clockPage = 1; } },
   { "game", []() { openClock(); clockPage = 2; } },
   { "card0", []() { cardOpen = true; cardPage = 0; } },
@@ -179,6 +183,30 @@ static const ScreenCase SCREENS[] = {
   { "sack", []() { startSack(); } },
   { "settings_reset_confirm", []() { openClock(); clockPage = 2; resetConfirm = true; } },
   { "box_release_confirm", []() { partyOpen = true; boxOpen = true; boxDetail = 1; releaseConfirm = true; } },
+  { "main_long_species", []() {
+      pet.dbgHatchAs(1006, true);
+      pet.ageMinutes = 99UL * MINUTES_PER_LEVEL;
+      while (pet.hasLearnOffer()) pet.declineLearn();
+  } },
+  { "card0_nick_sub", []() {
+      pet.dbgHatchAs(1006, true);
+      snprintf(pet.nick, sizeof(pet.nick), "%s", "MYBUDDY");
+      cardOpen = true; cardPage = 0;
+  } },
+  { "card1_wide_types", []() {
+      pet.dbgHatchAs(596, false);
+      cardOpen = true; cardPage = 1;
+  } },
+  { "gallery_detail_long", []() {
+      pet.dbgHatchAs(1006, true);
+      galleryOpen = true; galleryDetail = 1006;
+  } },
+  { "farewell_long_species", []() {
+      pet.dbgHatchAs(985, false);
+      pet.ageMinutes = (uint32_t)gFarewellLevel * MINUTES_PER_LEVEL;
+      pet.fullness = pet.joy = pet.energy = pet.hygiene = 100;
+      while (pet.hasLearnOffer()) pet.declineLearn();
+  } },
 };
 
 int main() {
@@ -233,6 +261,7 @@ int main() {
       pet.ageMinutes = 50UL * MINUTES_PER_LEVEL;
       while (pet.hasLearnOffer()) pet.declineLearn();
       SCREENS[s].enter();
+      ensureMon();
 
       gfx->frameReady = false;
       render();
